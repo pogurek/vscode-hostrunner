@@ -1,0 +1,87 @@
+// Topology and remote authority logic. No `vscode` import, so it can be tested without an editor.
+
+// --- Topology ---
+export type SupportedTopology =
+    | { kind: 'wsl-devcontainer'; platform: NodeJS.Platform; remoteName: string }
+    | { kind: 'linux-devcontainer'; platform: NodeJS.Platform; remoteName: string }
+    | { kind: 'windows-ssh'; platform: NodeJS.Platform; remoteName: string }
+    | { kind: 'linux-ssh'; platform: NodeJS.Platform; remoteName: string };
+
+export type Topology =
+    | SupportedTopology
+    | { kind: 'unsupported'; platform: NodeJS.Platform; remoteName?: string };
+
+export type HostOs = 'windows' | 'linux';
+
+export function detectTopology(platform: NodeJS.Platform, remoteName: string | undefined): Topology {
+    // NOTE: UI-mode extension => platform is the *client* OS, not the container's.
+    if (remoteName === 'dev-container') {
+        // Usually the docker daemon runs in WSL. It can also run on an SSH host:
+        // VS Code reports `dev-container` for that too.
+        if (platform === 'win32') {
+            return { kind: 'wsl-devcontainer', platform, remoteName };
+        }
+        if (platform === 'linux') {
+            return { kind: 'linux-devcontainer', platform, remoteName };
+        }
+    }
+    if (remoteName === 'ssh-remote') {
+        if (platform === 'win32') {
+            return { kind: 'windows-ssh', platform, remoteName };
+        }
+        if (platform === 'linux') {
+            return { kind: 'linux-ssh', platform, remoteName };
+        }
+    }
+    return { kind: 'unsupported', platform, remoteName };
+}
+
+export function describeTopology(t: Topology): string {
+    switch (t.kind) {
+        case 'wsl-devcontainer':
+            return `WSL → devcontainer (platform=${t.platform}, remote=${t.remoteName})`;
+        case 'linux-devcontainer':
+            return `Linux → devcontainer (platform=${t.platform}, remote=${t.remoteName})`;
+        case 'windows-ssh':
+            return `Windows → SSH (platform=${t.platform}, remote=${t.remoteName})`;
+        case 'linux-ssh':
+            return `Linux → SSH (platform=${t.platform}, remote=${t.remoteName})`;
+        case 'unsupported':
+            return `unsupported (platform=${t.platform}, remote=${t.remoteName ?? 'none'})`;
+        default:
+            return absurd(t);
+    }
+}
+
+export function isSupported(t: Topology): t is SupportedTopology {
+    return t.kind !== 'unsupported';
+}
+
+export function hostOs(t: SupportedTopology): HostOs {
+    switch (t.kind) {
+        case 'wsl-devcontainer':
+        case 'windows-ssh':
+            return 'windows';
+        case 'linux-devcontainer':
+        case 'linux-ssh':
+            return 'linux';
+        default:
+            return absurd(t);
+    }
+}
+
+// --- Remote authority ---
+// VS Code hex-encodes the details of some remotes, e.g. `dev-container+7b22...`.
+// Decode only what is clearly a path or JSON: an SSH host name can look like hex.
+export function decodeAuthority(authority: string): string {
+    return authority.replace(/\+((?:[0-9a-f]{2})+)(?=@|$)/gi, (whole: string, hex: string) => {
+        const text = Buffer.from(hex, 'hex').toString('utf8');
+        return /^[{/\\]/.test(text) ? `+${text}` : whole;
+    });
+}
+
+// --- Exhaustiveness helper ---
+// Statically unreachable: if this fails to compile, a union variant is unhandled.
+function absurd(x: never): never {
+    throw new Error(`unreachable: ${JSON.stringify(x)}`);
+}

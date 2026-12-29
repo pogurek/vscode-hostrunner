@@ -1,52 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
+import { decodeAuthority, describeTopology, detectTopology, hostOs, isSupported } from './host';
 import { resolveCommand, runHostCommand } from './hostCommand';
-
-// --- Topology ---
-type SupportedTopology =
-    | { kind: 'wsl-devcontainer'; platform: NodeJS.Platform; remoteName: string }
-    | { kind: 'linux-devcontainer'; platform: NodeJS.Platform; remoteName: string };
-
-type Topology =
-    | SupportedTopology
-    | { kind: 'unsupported'; platform: NodeJS.Platform; remoteName?: string };
-
-function detectTopology(platform: NodeJS.Platform, remoteName: string | undefined): Topology {
-    // NOTE: UI-mode extension => platform is the *client* OS, not the container's.
-    if (remoteName === 'dev-container') {
-        // Assumption: Windows client + devcontainer => docker daemon in WSL.
-        if (platform === 'win32') {
-            return { kind: 'wsl-devcontainer', platform, remoteName };
-        }
-        if (platform === 'linux') {
-            return { kind: 'linux-devcontainer', platform, remoteName };
-        }
-    }
-    return { kind: 'unsupported', platform, remoteName };
-}
-
-function describeTopology(t: Topology): string {
-    switch (t.kind) {
-        case 'wsl-devcontainer':
-            return `WSL → devcontainer (platform=${t.platform}, remote=${t.remoteName})`;
-        case 'linux-devcontainer':
-            return `Linux → devcontainer (platform=${t.platform}, remote=${t.remoteName})`;
-        case 'unsupported':
-            return `unsupported (platform=${t.platform}, remote=${t.remoteName ?? 'none'})`;
-        default:
-            return absurd(t);
-    }
-}
-
-function isSupported(t: Topology): t is SupportedTopology {
-    return t.kind !== 'unsupported';
-}
-
-// --- Exhaustiveness helper ---
-// Statically unreachable: if this fails to compile, a union variant is unhandled.
-function absurd(x: never): never {
-    throw new Error(`unreachable: ${JSON.stringify(x)}`);
-}
 
 export function activate(context: vscode.ExtensionContext) {
     // 1. Create an Output Channel for production-visible logging
@@ -59,11 +14,17 @@ export function activate(context: vscode.ExtensionContext) {
     const topology = detectTopology(process.platform, vscode.env.remoteName);
     outputChannel.appendLine(`[Environment] Detected topology: ${describeTopology(topology)}`);
 
-    // --- Guard: refuse to operate outside the two supported topologies ---
+    const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+    if (workspaceUri) {
+        outputChannel.appendLine(`[Environment] Workspace: ${workspaceUri.toString(true)}`);
+        outputChannel.appendLine(`[Environment] Remote authority: ${decodeAuthority(workspaceUri.authority)}`);
+    }
+
+    // --- Guard: refuse to operate outside the supported topologies ---
     if (!isSupported(topology)) {
         const message =
             'HostRunner: unsupported environment. This extension requires a dev container ' +
-            'opened from a Windows (WSL) or Linux client. ' +
+            'or an SSH remote, opened from a Windows or Linux client. ' +
             `Detected: ${describeTopology(topology)}.`;
         outputChannel.appendLine(`[Fatal] ${message}`);
         outputChannel.appendLine('[Fatal] Extension disabled — no commands or UI registered.');
@@ -75,12 +36,12 @@ export function activate(context: vscode.ExtensionContext) {
     outputChannel.appendLine(`[Environment] Supported topology confirmed: ${topology.kind}`);
 
     // Host path flavour depends on the client OS:
-    //   wsl-devcontainer   -> Windows client, root is \\wsl.localhost\<distro>\... (UNC)
-    //   linux-devcontainer -> Linux client,   root is /home/... (POSIX)
-    const isWindowsHost = topology.kind === 'wsl-devcontainer';
+    //   Windows client -> root is \\wsl.localhost\<distro>\... (UNC) or C:\...
+    //   Linux client   -> root is /home/... (POSIX)
+    const isWindowsHost = hostOs(topology) === 'windows';
     const hostPath = isWindowsHost ? path.win32 : path.posix;
 
-    outputChannel.appendLine(`[Environment] Host path flavour: ${isWindowsHost ? 'win32 (UNC)' : 'posix'}`);
+    outputChannel.appendLine(`[Environment] Host path flavour: ${isWindowsHost ? 'win32' : 'posix'}`);
     outputChannel.appendLine(`[Environment] Exec shell: ${isWindowsHost ? 'powershell.exe' : 'default'}`);
 
     // --- Assign Environment Variables & Report ---

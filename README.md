@@ -1,6 +1,6 @@
 # HostRunner
 
-HostRunner adds a status bar button that launches a **native host application** from inside a Dev Container workspace.
+HostRunner adds a status bar button that launches a **native host application** from inside a Dev Container or Remote-SSH workspace.
 
 ## Why this exists
 
@@ -14,22 +14,26 @@ The concrete case it was built for: a Windows client attached to a Dev Container
 
 ## Supported topologies
 
-The extension deliberately supports exactly two arrangements, determined at startup by combining the client OS with the remote context:
+The extension deliberately supports exactly four arrangements, determined at startup by combining the client OS with the remote context:
 
 | Client OS (`process.platform`) | `vscode.env.remoteName` | Topology |
 |---|---|---|
 | `win32` | `dev-container` | **WSL → Dev Container** |
 | `linux` | `dev-container` | **Linux → Dev Container** |
+| `win32` | `ssh-remote` | **Windows → SSH** |
+| `linux` | `ssh-remote` | **Linux → SSH** |
 
-Anything else — a local window with no container, an SSH remote, a WSL window without a container, a macOS client — is rejected. The extension logs a fatal diagnostic, shows an error notification, and registers no button and no command. It stays inert rather than half-working.
+A Dev Container on an SSH host (Remote-SSH, then "Reopen in Container") also reports `dev-container`, so it falls under the first two rows.
 
-The detection is possible precisely because the extension is UI-mode: `process.platform` reports the *client* OS, not the container's. `remoteName` alone cannot distinguish the two supported cases, since it reads `dev-container` in both.
+Anything else — a local window with no container, a WSL window without a container, a macOS client — is rejected. The extension logs a fatal diagnostic, shows an error notification, and registers no button and no command. It stays inert rather than half-working.
+
+The detection is possible precisely because the extension is UI-mode: `process.platform` reports the *client* OS, not the container's. `remoteName` alone cannot tell a Windows client from a Linux one.
 
 ## Requirements
 
 * VS Code 1.125.0 or newer, with the Dev Containers extension.
-* A workspace opened in a Dev Container (not "Attach to Running Container").
-* On a Windows client: the project tree reachable at `\\wsl.localhost\<distro>\...`, which is the default for a Docker daemon running inside WSL.
+* A workspace opened in a Dev Container (not "Attach to Running Container") or over Remote-SSH.
+* On a Windows client with a local Dev Container: the project tree reachable at `\\wsl.localhost\<distro>\...`, which is the default for a Docker daemon running inside WSL.
 * The target application must exist **on the host**, resolvable via the host `PATH` or given as an absolute host path.
 * If you launch a script rather than a binary, the host interpreter must be able to read it over the share. On a Windows client that means a Windows interpreter reading a `\\wsl.localhost\` path — the script is *not* executed inside WSL.
 
@@ -117,6 +121,26 @@ Backslashes are doubled because JSON escapes them — a UNC path beginning `\\` 
 ```
 
 Note that `scriptPath` and `scriptArgs` are identical in both — only the host-specific settings differ, which is exactly the split the setting scopes encourage.
+
+### Files on another machine (SSH)
+
+Over SSH, or with a Dev Container on an SSH host, the project files are not on your computer. Point `root` at a local folder that holds a script, and let the script fetch what it needs. For example, `/home/pete/hostrunner/flash.sh` flashes a Raspberry Pi Pico plugged into the client:
+
+```sh
+#!/bin/sh
+scp pico:my-pico/build/app.uf2 /tmp/app.uf2 && picotool load -f -x /tmp/app.uf2
+```
+
+Set `HOSTRUNNER_ROOT=/home/pete/hostrunner` on your computer, and commit the rest:
+
+```json
+{
+    "hostrunner.scriptPath": "./flash.sh",
+    "hostrunner.buttonLabel": "Flash Pico"
+}
+```
+
+The script runs without a terminal, so `scp` cannot ask for a password. Use an SSH key that is loaded in your agent.
 
 ## Diagnostics
 
