@@ -5,6 +5,22 @@ All notable changes to the "hostrunner" extension will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.0] - 2026-12-30
+
+### Added
+- Setting `hostrunner.command`: a custom command run verbatim in the host shell, with `hostrunner.root` as the working directory. It takes precedence over the script settings.
+- Explicit Workspace Trust declaration: the extension is disabled in Restricted Mode.
+
+### Changed
+- Process output is streamed to the HostRunner output channel while the command runs. Notifications show only the end of it.
+
+### Fixed
+- On a Windows client, a script without a runner was printed by PowerShell instead of launched, and reported as a success.
+- On a Windows client, a quoted `hostrunner.scriptRunner` path caused a PowerShell parse error.
+- Commands were terminated after 1 MB of output.
+- Output of failing commands was not logged, and their exit code was always reported as 1 on a Windows client.
+- `$` in the script path was expanded by the host shell.
+
 ## [0.0.8] - 2026-08-02
 
 ### Added

@@ -48,14 +48,15 @@ The path flavour follows from the topology. On a Windows client, `root` is a UNC
 | Setting | Required | Description |
 |---|---|---|
 | `hostrunner.root` | yes | Absolute host path to the repository root. Working directory and resolution base. |
-| `hostrunner.scriptPath` | yes | Script path, relative to `root`. |
-| `hostrunner.scriptRunner` | no | Host executable used to launch the script. Empty runs the script directly. |
+| `hostrunner.command` | one of these two | Custom command, run verbatim in the host shell with `root` as working directory. Takes precedence over the script settings. |
+| `hostrunner.scriptPath` | one of these two | Script path, relative to `root`. |
+| `hostrunner.scriptRunner` | no | Host executable used to launch the script. Empty runs the script directly. Put quotes around a path that contains spaces. |
 | `hostrunner.scriptArgs` | no | Arguments appended after the script path, passed through the host shell unquoted. |
 | `hostrunner.buttonLabel` | no | Status bar text. Empty gives `▶ Run HostRunner Script`. |
 
-All settings default to an empty string; there is no implicit fallback for `root` or `scriptPath`, and the command reports an error if either is missing.
+All settings default to an empty string; there is no implicit fallback. The button reports an error if `root` is missing, or if neither `command` nor `scriptPath` is set.
 
-`root`, `scriptRunner`, and `buttonLabel` are `machine-overridable` in scope, because they describe the host rather than the project. `scriptPath` and `scriptArgs` are ordinary window-scoped settings and belong in the repository.
+`root`, `scriptRunner`, and `buttonLabel` are `machine-overridable` in scope, because they describe the host rather than the project. `command`, `scriptPath` and `scriptArgs` are ordinary window-scoped settings and can be committed to the repository.
 
 ## Override strategy
 
@@ -67,11 +68,27 @@ Each of the three path-like inputs can come from either a setting or a host envi
 | `hostrunner.scriptPath` | `HOSTRUNNER_SCRIPT` |
 | `hostrunner.scriptRunner` | `HOSTRUNNER_CMD` |
 
-**The environment variable always wins.** The rule is uniform across all three — there are no per-variable exceptions.
+**The environment variable always wins.** The rule is uniform across all three — there are no per-variable exceptions. `hostrunner.command` has no environment variable; when it is set, `HOSTRUNNER_SCRIPT` and `HOSTRUNNER_CMD` are not used, while `HOSTRUNNER_ROOT` still applies.
 
 The variables are read from the environment of the **host VS Code process**, which is why they can carry host-specific values that would be wrong if committed to a repository. The intended division of labour: commit `scriptPath` and `scriptArgs` to `.vscode/settings.json` so the whole team shares them, and let each developer set `HOSTRUNNER_ROOT` (and `HOSTRUNNER_CMD`, if their tool lives elsewhere) to match their own machine. Setting the variables requires restarting VS Code, since the environment is captured at process start.
 
+## Workspace Trust
+
+HostRunner runs commands on your host, outside the container, and a repository can define them in `.vscode/settings.json`. The extension is therefore disabled in Restricted Mode. Trust a workspace only after checking its `hostrunner.*` settings.
+
 ## Example configuration
+
+### Windows client, custom command
+
+```json
+{
+    "hostrunner.root": "\\\\wsl.localhost\\Ubuntu\\home\\pete\\github\\embedded-cmake-devcontainer",
+    "hostrunner.command": "& 'C:\\Program Files\\SEGGER\\JLink\\JLink.exe' -device MCXN947",
+    "hostrunner.buttonLabel": "J-Link"
+}
+```
+
+The command is PowerShell, so a quoted program path needs the call operator `&` in front of it.
 
 ### Windows client, WSL → Dev Container
 
@@ -103,7 +120,7 @@ Note that `scriptPath` and `scriptArgs` are identical in both — only the host-
 
 ## Diagnostics
 
-Everything the extension does is written to the **HostRunner** output channel (View → Output → HostRunner). At startup it records the detected topology and the resolved environment variables; on each button press it records the source of every resolved value (`env` or `settings`), the final script path, the working directory, the exact command, and the process output.
+Everything the extension does is written to the **HostRunner** output channel (View → Output → HostRunner). At startup it records the detected topology and the resolved environment variables; on each button press it records the source of every resolved value (`env` or `settings`), the final script path, the working directory, the exact command, and the process output as it arrives.
 
 If something does not behave, that log is the first place to look — in particular the `[Config]` lines, which show whether a value came from a setting or was overridden by the environment.
 
@@ -111,5 +128,5 @@ If something does not behave, that log is the first place to look — in particu
 
 * **Attached containers are not supported.** `remoteName` reads `attached-container` there, which fails the topology check.
 * **`scriptArgs` is not quoted for you.** It is appended verbatim, so quote arguments containing spaces yourself.
-* **The command blocks until the process exits.** For a long-lived GUI application the success notification appears only when you close it, and output accumulates in memory.
+* **The result notification waits for the process to finish.** Output appears in the HostRunner channel while it runs; notifications show only the end of it.
 * **9P share throughput is limited.** A Windows tool that scans many small files under `\\wsl.localhost\` will be noticeably slower than the same tool on NTFS.

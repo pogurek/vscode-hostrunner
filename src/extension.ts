@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
-import { exec } from 'child_process';
 import * as path from 'path';
+import { resolveCommand, runHostCommand } from './hostCommand';
 
 // --- Topology ---
 type SupportedTopology =
@@ -80,10 +80,8 @@ export function activate(context: vscode.ExtensionContext) {
     const isWindowsHost = topology.kind === 'wsl-devcontainer';
     const hostPath = isWindowsHost ? path.win32 : path.posix;
 
-    // cmd.exe cannot chdir into a UNC path; PowerShell can.
-    const execShell = isWindowsHost ? 'powershell.exe' : undefined;
     outputChannel.appendLine(`[Environment] Host path flavour: ${isWindowsHost ? 'win32 (UNC)' : 'posix'}`);
-    outputChannel.appendLine(`[Environment] Exec shell: ${execShell ?? 'default'}`);
+    outputChannel.appendLine(`[Environment] Exec shell: ${isWindowsHost ? 'powershell.exe' : 'default'}`);
 
     // --- Assign Environment Variables & Report ---
     const envCmd = process.env.HOSTRUNNER_CMD;
@@ -136,25 +134,18 @@ export function activate(context: vscode.ExtensionContext) {
         })
     );
 
-    const disposable = vscode.commands.registerCommand('hostrunner.runScript', () => {
+    const disposable = vscode.commands.registerCommand('hostrunner.runScript', async () => {
         outputChannel.appendLine(`\n--- Button Pressed ---`);
         outputChannel.appendLine(`[Environment] Topology: ${topology.kind}`);
 
         const config = vscode.workspace.getConfiguration('hostrunner');
+        const customCommand = config.get<string>('command') || '';
         const settingsCmd = config.get<string>('scriptRunner') || '';
         const settingsScript = config.get<string>('scriptPath') || '';
         const settingsRoot = config.get<string>('root') || '';
         const scriptArgs = config.get<string>('scriptArgs') || '';
 
-        // 1. Resolve runner command (env wins over settings; optional)
-        const finalCmd = envCmd || settingsCmd;
-        if (finalCmd) {
-            outputChannel.appendLine(`[Config] Script runner: "${finalCmd}" (${envCmd ? 'env' : 'settings'})`);
-        } else {
-            outputChannel.appendLine(`[Config] No script runner; script is executed directly.`);
-        }
-
-        // 2. Resolve root (env wins over settings; required, absolute host path)
+        // 1. Resolve root (env wins over settings; required, absolute host path)
         const root = envRoot || settingsRoot;
         if (!root) {
             const msg = 'HostRunner: root is not defined (HOSTRUNNER_ROOT or hostrunner.root).';
@@ -172,45 +163,57 @@ export function activate(context: vscode.ExtensionContext) {
         }
         outputChannel.appendLine(`[Config] Root: "${root}" (${envRoot ? 'env' : 'settings'})`);
 
-        // 3. Resolve script path (env wins over settings; always relative to root)
+        // 2. Resolve what to run: a custom command, or runner + script (env wins over settings)
+        const finalCmd = envCmd || settingsCmd;
         const rawScriptPath = envScript || settingsScript;
-        if (!rawScriptPath) {
-            const msg = 'HostRunner: script path is not defined (HOSTRUNNER_SCRIPT or hostrunner.scriptPath).';
+        if (customCommand.trim()) {
+            outputChannel.appendLine('[Config] Using hostrunner.command (settings); script settings and HOSTRUNNER_CMD/HOSTRUNNER_SCRIPT are ignored.');
+        } else {
+            outputChannel.appendLine(finalCmd
+                ? `[Config] Script runner: "${finalCmd}" (${envCmd ? 'env' : 'settings'})`
+                : '[Config] No script runner; script is executed directly.');
+            outputChannel.appendLine(`[Config] Script: "${rawScriptPath}" (${envScript ? 'env' : 'settings'})`);
+        }
+        const resolved = resolveCommand(
+            { root, command: customCommand, runner: finalCmd, scriptPath: rawScriptPath, scriptArgs },
+            isWindowsHost
+        );
+        if (!resolved.ok) {
+            const msg = `HostRunner: ${resolved.error}`;
             vscode.window.showErrorMessage(msg);
             outputChannel.appendLine(`[Error] ${msg}`);
             return;
         }
-        if (hostPath.isAbsolute(rawScriptPath)) {
-            const msg = `HostRunner: script path must be relative to root. Provided: "${rawScriptPath}"`;
-            vscode.window.showErrorMessage(msg);
-            outputChannel.appendLine(`[Error] ${msg}`);
-            return;
-        }
-        const finalScriptPath = hostPath.join(root, rawScriptPath);
-        outputChannel.appendLine(`[Config] Script: "${rawScriptPath}" (${envScript ? 'env' : 'settings'}) -> "${finalScriptPath}"`);
 
-        // 4. Construct and execute the command; CWD is always the root
-        const fullCommand = finalCmd
-            ? `${finalCmd} "${finalScriptPath}" ${scriptArgs}`.trim()
-            : `"${finalScriptPath}" ${scriptArgs}`.trim();
-
+        // 3. Execute; CWD is always the root
         outputChannel.appendLine(`Working Directory: ${root}`);
-        outputChannel.appendLine(`Executing Command: ${fullCommand}`);
+        outputChannel.appendLine(`Executing Command: ${resolved.commandLine}`);
 
-        exec(fullCommand, { cwd: root, shell: execShell }, (error, stdout, stderr) => {
-            if (error) {
-                vscode.window.showErrorMessage(`HostRunner Error: ${error.message}`);
-                outputChannel.appendLine(`Execution Error: ${error.message}`);
+        try {
+            const result = await runHostCommand(resolved.commandLine, {
+                cwd: root,
+                isWindowsHost,
+                onOutput: text => outputChannel.append(text)
+            });
+            const stdout = result.stdoutTail.trim();
+            const stderr = result.stderrTail.trim();
+
+            if (result.code !== 0) {
+                const status = result.signal ? `signal ${result.signal}` : `exit code ${result.code}`;
+                outputChannel.appendLine(`\n[Error] Command failed with ${status}.`);
+                vscode.window.showErrorMessage(`HostRunner Error (${status}): ${stderr || stdout || 'no output'}`);
                 return;
             }
+            outputChannel.appendLine('\n[Info] Command finished with exit code 0.');
             if (stderr) {
                 vscode.window.showWarningMessage(`HostRunner Warning: ${stderr}`);
-                outputChannel.appendLine(`Stderr Warning:\n${stderr}`);
             }
-
             vscode.window.showInformationMessage(`HostRunner Output: ${stdout || 'Success'}`);
-            outputChannel.appendLine(`Stdout: ${stdout || 'Success'}`);
-        });
+        } catch (error) {
+            const msg = `HostRunner: could not start the command: ${error instanceof Error ? error.message : String(error)}`;
+            vscode.window.showErrorMessage(msg);
+            outputChannel.appendLine(`[Error] ${msg}`);
+        }
     });
 
     context.subscriptions.push(disposable);

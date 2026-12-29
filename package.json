@@ -2,7 +2,7 @@
   "name": "hostrunner",
   "displayName": "HostRunner",
   "description": "Adds a status bar button to execute the host application with the provided argument.",
-  "version": "0.0.8",
+  "version": "0.1.0",
   "publisher": "pogurek",
   "extensionKind": [
     "ui"
@@ -20,6 +20,12 @@
   "activationEvents": [
     "onStartupFinished"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "HostRunner runs commands on the host that can be defined in the workspace settings."
+    }
+  },
   "main": "./dist/extension.js",
   "contributes": {
     "commands": [
@@ -43,16 +49,21 @@
           "scope": "machine-overridable",
           "markdownDescription": "**Required.** Absolute path, on the *host* filesystem, to the repository root. Used as the working directory of the launched process and as the base for `#hostrunner.scriptPath#`.\n\nThe expected form depends on where VS Code itself runs:\n- **Windows client** (WSL → dev container): a UNC path into the distro, e.g. `\\\\wsl.localhost\\Ubuntu\\home\\pete\\github\\my-repo`.\n- **Linux client** (native → dev container): a POSIX path, e.g. `/home/pete/github/my-repo`.\n\nThis is *not* the path inside the container (`/workspaces/...`) — the process runs on the host, not in the container. Overridden by the `HOSTRUNNER_ROOT` environment variable of the host VS Code process."
         },
+        "hostrunner.command": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Custom command to run on the host, with `#hostrunner.root#` as the working directory. Passed verbatim to the host shell: PowerShell on a Windows client, the default shell on Linux.\n\nIn PowerShell, start a quoted program path with `&`, e.g. `& 'C:\\Program Files\\SEGGER\\JLink\\JLink.exe' -device MCXN947`.\n\nWhen set, `#hostrunner.scriptPath#`, `#hostrunner.scriptRunner#`, `#hostrunner.scriptArgs#` and their environment variables are ignored."
+        },
         "hostrunner.scriptRunner": {
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "markdownDescription": "Host executable used to launch the script, e.g. `python.exe`, `bash`, `powershell.exe`. Must be resolvable on the host's `PATH` or given as an absolute host path. Leave empty to execute the script directly.\n\nOverridden by the `HOSTRUNNER_CMD` environment variable of the host VS Code process."
+          "markdownDescription": "Host executable used to launch the script, e.g. `python.exe`, `bash`, `powershell.exe`. Must be resolvable on the host's `PATH` or given as an absolute host path. Put quotes around a path that contains spaces. Leave empty to execute the script directly.\n\nOverridden by the `HOSTRUNNER_CMD` environment variable of the host VS Code process."
         },
         "hostrunner.scriptPath": {
           "type": "string",
           "default": "",
-          "markdownDescription": "**Required.** Path to the script, always *relative* to `#hostrunner.root#` — absolute paths are rejected. Forward slashes are accepted on both platforms and normalised, so `./scripts/app.py` works everywhere.\n\nOverridden by the `HOSTRUNNER_SCRIPT` environment variable of the host VS Code process."
+          "markdownDescription": "**Required unless `#hostrunner.command#` is set.** Path to the script, always *relative* to `#hostrunner.root#` — absolute paths are rejected. Forward slashes are accepted on both platforms and normalised, so `./scripts/app.py` works everywhere.\n\nOverridden by the `HOSTRUNNER_SCRIPT` environment variable of the host VS Code process."
         },
         "hostrunner.scriptArgs": {
           "type": "string",
