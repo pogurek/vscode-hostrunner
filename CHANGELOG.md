@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Topology detection moved to `src/host.ts`, which does not depend on the VS Code API.
 
 ### Fixed
+- When a command fails, the notification shows both stderr and stdout, and has a **Show Log** button. Before, stdout was left out if there was any stderr.
 - The workspace URI and decoded remote authority are now logged at startup. The 0.0.8 entry listed this, but the code lacked it.
 
 ## [0.1.0] - 2026-12-30

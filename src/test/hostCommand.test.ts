@@ -2,9 +2,35 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { CommandInputs, resolveCommand, runHostCommand } from '../hostCommand';
+import { CommandInputs, describeFailure, resolveCommand, runHostCommand } from '../hostCommand';
 
 const isWindowsHost = process.platform === 'win32';
+
+suite('Failure report', () => {
+    const failure = (stdoutTail: string, stderrTail: string, code: number | null = 1, signal: NodeJS.Signals | null = null) =>
+        describeFailure({ code, signal, stdoutTail, stderrTail });
+
+    test('shows an error that was printed to stdout', () => {
+        assert.strictEqual(failure('No device found\r\n', '', 249), 'the command failed with exit code 249: No device found');
+    });
+
+    test('shows both streams, stderr first', () => {
+        assert.strictEqual(failure('out\n', 'err\n'), 'the command failed with exit code 1: err\nout');
+    });
+
+    test('says so when the command printed nothing', () => {
+        assert.strictEqual(failure(' \n', ''), 'the command failed with exit code 1 and printed nothing');
+    });
+
+    test('names the signal that stopped the command', () => {
+        assert.strictEqual(failure('', '', null, 'SIGTERM'), 'the command was stopped by signal SIGTERM and printed nothing');
+    });
+
+    test('keeps the end of long output without losing stderr', () => {
+        const text = failure('x'.repeat(1000) + 'END', 'err');
+        assert.ok(text.includes(': err\n…x') && text.endsWith('xEND') && text.length < 400);
+    });
+});
 
 suite('hostCommand', function () {
     this.timeout(30_000);

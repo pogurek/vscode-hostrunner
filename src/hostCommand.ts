@@ -58,6 +58,21 @@ export interface RunResult {
 }
 
 const TAIL_LENGTH = 1000;
+const MAX_FAILURE_TEXT = 300;
+
+/** Describes a failed run. Some tools print their errors to stdout, so both streams are reported. */
+export function describeFailure(result: RunResult): string {
+    const reason = result.signal
+        ? `the command was stopped by signal ${result.signal}`
+        : `the command failed with exit code ${result.code}`;
+    // Shorten each stream separately, so a long stdout cannot push out stderr.
+    const output = [result.stderrTail, result.stdoutTail]
+        .map(text => text.trim())
+        .filter(Boolean)
+        .map(text => text.length > MAX_FAILURE_TEXT ? `…${text.slice(-MAX_FAILURE_TEXT)}` : text)
+        .join('\n');
+    return output ? `${reason}: ${output}` : `${reason} and printed nothing`;
+}
 
 // `powershell -c` reduces every failure to exit code 1; pass the native exit code through.
 const POWERSHELL_EXIT = '\nif ($?) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 }';

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { decodeAuthority, describeTopology, detectTopology, hostOs, isSupported } from './host';
-import { resolveCommand, runHostCommand } from './hostCommand';
+import { describeFailure, resolveCommand, runHostCommand } from './hostCommand';
 
 export function activate(context: vscode.ExtensionContext) {
     // 1. Create an Output Channel for production-visible logging
@@ -162,7 +162,14 @@ export function activate(context: vscode.ExtensionContext) {
             if (result.code !== 0) {
                 const status = result.signal ? `signal ${result.signal}` : `exit code ${result.code}`;
                 outputChannel.appendLine(`\n[Error] Command failed with ${status}.`);
-                vscode.window.showErrorMessage(`HostRunner Error (${status}): ${stderr || stdout || 'no output'}`);
+                const showLog = 'Show Log';
+                vscode.window
+                    .showErrorMessage(`HostRunner: ${describeFailure(result)}`, showLog)
+                    .then(choice => {
+                        if (choice === showLog) {
+                            outputChannel.show();
+                        }
+                    });
                 return;
             }
             outputChannel.appendLine('\n[Info] Command finished with exit code 0.');
