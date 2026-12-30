@@ -1,7 +1,11 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { decodeAuthority, describeTopology, detectTopology, hostOs, isSupported } from './host';
-import { describeFailure, resolveCommand, runHostCommand } from './hostCommand';
+import { Button, buttonText, findRemovedSettings, readButtons, resolveLaunch } from './buttons';
+import { createLinePrefixer, describeFailure, describeStartError, runProgram } from './hostCommand';
+
+const MIGRATION_URL = 'https://github.com/pogurek/vscode-hostrunner#migrating-from-02';
+const DONE_MS = 3000;
 
 export function activate(context: vscode.ExtensionContext) {
     // 1. Create an Output Channel for production-visible logging
@@ -42,149 +46,211 @@ export function activate(context: vscode.ExtensionContext) {
     const hostPath = isWindowsHost ? path.win32 : path.posix;
 
     outputChannel.appendLine(`[Environment] Host path flavour: ${isWindowsHost ? 'win32' : 'posix'}`);
-    outputChannel.appendLine(`[Environment] Exec shell: ${isWindowsHost ? 'powershell.exe' : 'default'}`);
-
-    // --- Assign Environment Variables & Report ---
-    const envCmd = process.env.HOSTRUNNER_CMD;
-    const envScript = process.env.HOSTRUNNER_SCRIPT;
     const envRoot = process.env.HOSTRUNNER_ROOT;
+    outputChannel.appendLine(envRoot
+        ? `[Info] Found host env var: HOSTRUNNER_ROOT = "${envRoot}"`
+        : '[Info] Host env var HOSTRUNNER_ROOT not found.');
 
-    if (envCmd) {
-        outputChannel.appendLine(`[Info] Found host env var: HOSTRUNNER_CMD = "${envCmd}"`);
-    } else {
-        outputChannel.appendLine(`[Info] Host env var HOSTRUNNER_CMD not found.`);
-    }
+    const getConfig = () => vscode.workspace.getConfiguration('hostrunner');
+    const getButtons = () => readButtons(getConfig().get('buttons'));
 
-    if (envScript) {
-        outputChannel.appendLine(`[Info] Found host env var: HOSTRUNNER_SCRIPT = "${envScript}"`);
-    } else {
-        outputChannel.appendLine(`[Info] Host env var HOSTRUNNER_SCRIPT not found.`);
-    }
-
-    if (envRoot) {
-        outputChannel.appendLine(`[Info] Found host env var: HOSTRUNNER_ROOT = "${envRoot}"`);
-    } else {
-        outputChannel.appendLine(`[Info] Host env var HOSTRUNNER_ROOT not found.`);
-    }
+    warnAboutRemovedSettings();
     outputChannel.appendLine('--------------------------------------------------');
 
-    const runButton = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-    runButton.command = 'hostrunner.runScript';
+    // --- Status bar ---
+    // Run state is kept by button name, so it survives a change of the settings.
+    const items = new Map<string, { item: vscode.StatusBarItem; button: Button }>();
+    const runCounts = new Map<string, number>();
+    const doneTimers = new Map<string, NodeJS.Timeout>();
 
-    // Function to update the button text based on configuration
-    const updateButtonText = () => {
-        const config = vscode.workspace.getConfiguration('hostrunner');
-        const customLabel = config.get<string>('buttonLabel')?.trim();
+    const isRunning = (name: string) => (runCounts.get(name) ?? 0) > 0;
 
-        if (customLabel) {
-            runButton.text = `$(play) ${customLabel}`;
-        } else {
-            runButton.text = `$(play) Run HostRunner Script`;
+    const render = (name: string) => {
+        const entry = items.get(name);
+        if (!entry) {
+            return; // removed from the settings while it was running
         }
+        const { item, button } = entry;
+        const icon = isRunning(name) ? 'sync~spin' : doneTimers.has(name) ? 'check' : button.icon;
+        item.text = buttonText(icon, button.label);
     };
 
-    updateButtonText();
-    runButton.show();
-    context.subscriptions.push(runButton);
+    const clearDone = (name: string) => {
+        clearTimeout(doneTimers.get(name));
+        doneTimers.delete(name);
+    };
 
+    const showDone = (name: string) => {
+        clearDone(name);
+        doneTimers.set(name, setTimeout(() => {
+            doneTimers.delete(name);
+            render(name);
+        }, DONE_MS));
+    };
+
+    const disposeItems = () => {
+        items.forEach(({ item }) => item.dispose());
+        items.clear();
+    };
+
+    const refreshButtons = () => {
+        disposeItems();
+        const buttons = getButtons();
+        buttons.forEach((button, index) => {
+            // Items with a higher priority are further left; small steps keep the buttons together.
+            const item = vscode.window.createStatusBarItem(
+                `hostrunner.${button.name}`, vscode.StatusBarAlignment.Left, 100 - index / 1000);
+            item.name = `HostRunner: ${button.title}`;
+            item.tooltip = button.launch.ok
+                ? `${button.title}: ${button.launch.program}`
+                : `${button.title}: ${button.launch.error}`;
+            item.accessibilityInformation = { label: button.title, role: 'button' };
+            item.command = { command: 'hostrunner.run', title: 'Run', arguments: [button.name] };
+            items.set(button.name, { item, button });
+            render(button.name);
+            item.show();
+        });
+        outputChannel.appendLine(buttons.length > 0
+            ? `[Config] Buttons: ${buttons.map(button => button.name).join(', ')}`
+            : '[Config] No buttons. Add them to hostrunner.buttons.');
+    };
+
+    refreshButtons();
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration(event => {
-            if (event.affectsConfiguration('hostrunner.buttonLabel')) {
-                updateButtonText();
+            if (event.affectsConfiguration('hostrunner.buttons')) {
+                refreshButtons();
             }
-        })
+        }),
+        vscode.commands.registerCommand('hostrunner.run', async (name?: unknown) => {
+            const button = await chooseButton(name);
+            if (button) {
+                await run(button);
+            }
+        }),
+        {
+            dispose: () => {
+                doneTimers.forEach(timer => clearTimeout(timer));
+                disposeItems();
+            }
+        }
     );
 
-    const disposable = vscode.commands.registerCommand('hostrunner.runScript', async () => {
-        outputChannel.appendLine(`\n--- Button Pressed ---`);
-        outputChannel.appendLine(`[Environment] Topology: ${topology.kind}`);
+    /** A name comes from a status bar button or a keyboard shortcut; without one, the user chooses. */
+    async function chooseButton(name: unknown): Promise<Button | undefined> {
+        const buttons = getButtons();
+        if (typeof name === 'string') {
+            const button = buttons.find(candidate => candidate.name === name);
+            if (!button) {
+                reportError(`there is no button named "${name}" in hostrunner.buttons.`);
+            }
+            return button;
+        }
+        if (buttons.length === 0) {
+            const openSettings = 'Open Settings';
+            const choice = await vscode.window.showInformationMessage(
+                'HostRunner: there are no buttons yet. Add one to hostrunner.buttons.', openSettings);
+            if (choice === openSettings) {
+                await vscode.commands.executeCommand('workbench.action.openSettings', 'hostrunner.buttons');
+            }
+            return undefined;
+        }
+        if (buttons.length === 1) {
+            return buttons[0];
+        }
+        const picked = await vscode.window.showQuickPick(
+            buttons.map(button => ({
+                label: buttonText(button.icon, button.title),
+                description: button.launch.ok ? button.launch.program : button.launch.error,
+                button
+            })),
+            { placeHolder: 'Choose what to run on the host' });
+        return picked?.button;
+    }
 
-        const config = vscode.workspace.getConfiguration('hostrunner');
-        const customCommand = config.get<string>('command') || '';
-        const settingsCmd = config.get<string>('scriptRunner') || '';
-        const settingsScript = config.get<string>('scriptPath') || '';
-        const settingsRoot = config.get<string>('root') || '';
-        const scriptArgs = config.get<string>('scriptArgs') || '';
+    async function run(button: Button): Promise<void> {
+        const { name, title } = button;
+        const tag = `[${title}]`;
 
-        // 1. Resolve root (env wins over settings; required, absolute host path)
-        const root = envRoot || settingsRoot;
+        if (isRunning(name)) {
+            const runAnyway = 'Run Anyway';
+            const choice = await vscode.window.showWarningMessage(`HostRunner: ${title} is still running.`, runAnyway);
+            if (choice !== runAnyway) {
+                return;
+            }
+        }
+
+        const root = envRoot || getConfig().get<string>('root') || '';
         if (!root) {
-            const msg = 'HostRunner: root is not defined (HOSTRUNNER_ROOT or hostrunner.root).';
-            vscode.window.showErrorMessage(msg);
-            outputChannel.appendLine(`[Error] ${msg}`);
+            reportError('root is not defined (HOSTRUNNER_ROOT or hostrunner.root).', title);
             return;
         }
         if (!hostPath.isAbsolute(root)) {
-            const msg = isWindowsHost
-                ? `HostRunner: root must be an absolute Windows/UNC path (e.g. \\\\wsl.localhost\\<distro>\\home\\...). Provided: "${root}"`
-                : `HostRunner: root must be an absolute POSIX path. Provided: "${root}"`;
-            vscode.window.showErrorMessage(msg);
-            outputChannel.appendLine(`[Error] ${msg}`);
+            reportError(isWindowsHost
+                ? `root must be an absolute Windows/UNC path (e.g. \\\\wsl.localhost\\<distro>\\home\\...). Provided: "${root}"`
+                : `root must be an absolute POSIX path. Provided: "${root}"`, title);
             return;
         }
-        outputChannel.appendLine(`[Config] Root: "${root}" (${envRoot ? 'env' : 'settings'})`);
-
-        // 2. Resolve what to run: a custom command, or runner + script (env wins over settings)
-        const finalCmd = envCmd || settingsCmd;
-        const rawScriptPath = envScript || settingsScript;
-        if (customCommand.trim()) {
-            outputChannel.appendLine('[Config] Using hostrunner.command (settings); script settings and HOSTRUNNER_CMD/HOSTRUNNER_SCRIPT are ignored.');
-        } else {
-            outputChannel.appendLine(finalCmd
-                ? `[Config] Script runner: "${finalCmd}" (${envCmd ? 'env' : 'settings'})`
-                : '[Config] No script runner; script is executed directly.');
-            outputChannel.appendLine(`[Config] Script: "${rawScriptPath}" (${envScript ? 'env' : 'settings'})`);
-        }
-        const resolved = resolveCommand(
-            { root, command: customCommand, runner: finalCmd, scriptPath: rawScriptPath, scriptArgs },
-            isWindowsHost
-        );
-        if (!resolved.ok) {
-            const msg = `HostRunner: ${resolved.error}`;
-            vscode.window.showErrorMessage(msg);
-            outputChannel.appendLine(`[Error] ${msg}`);
+        const launch = button.launch.ok
+            ? resolveLaunch(button.launch, { root, isWindowsHost, env: process.env })
+            : button.launch;
+        if (!launch.ok) {
+            reportError(launch.error, title);
             return;
         }
 
-        // 3. Execute; CWD is always the root
-        outputChannel.appendLine(`Working Directory: ${root}`);
-        outputChannel.appendLine(`Executing Command: ${resolved.commandLine}`);
+        outputChannel.appendLine(`${tag} Root: "${root}" (${envRoot ? 'env' : 'settings'})`);
+        outputChannel.appendLine(`${tag} Program: ${launch.program}`);
+        outputChannel.appendLine(`${tag} Arguments: ${JSON.stringify(launch.args)}`);
 
+        const writeLine = (line: string) => outputChannel.appendLine(line);
+        const log = { stdout: createLinePrefixer(`${tag} `, writeLine), stderr: createLinePrefixer(`${tag} `, writeLine) };
+
+        runCounts.set(name, (runCounts.get(name) ?? 0) + 1);
+        clearDone(name);
+        render(name);
         try {
-            const result = await runHostCommand(resolved.commandLine, {
-                cwd: root,
-                isWindowsHost,
-                onOutput: text => outputChannel.append(text)
-            });
-            const stdout = result.stdoutTail.trim();
-            const stderr = result.stderrTail.trim();
-
-            if (result.code !== 0) {
-                const status = result.signal ? `signal ${result.signal}` : `exit code ${result.code}`;
-                outputChannel.appendLine(`\n[Error] Command failed with ${status}.`);
-                const showLog = 'Show Log';
-                vscode.window
-                    .showErrorMessage(`HostRunner: ${describeFailure(result)}`, showLog)
-                    .then(choice => {
-                        if (choice === showLog) {
-                            outputChannel.show();
-                        }
-                    });
-                return;
+            const result = await runProgram(launch, { cwd: root, onOutput: (text, stream) => log[stream].write(text) });
+            log.stdout.end();
+            log.stderr.end();
+            if (result.code === 0) {
+                outputChannel.appendLine(`${tag} Finished with exit code 0.`);
+                showDone(name);
+            } else {
+                reportError(describeFailure(result), title);
             }
-            outputChannel.appendLine('\n[Info] Command finished with exit code 0.');
-            if (stderr) {
-                vscode.window.showWarningMessage(`HostRunner Warning: ${stderr}`);
-            }
-            vscode.window.showInformationMessage(`HostRunner Output: ${stdout || 'Success'}`);
         } catch (error) {
-            const msg = `HostRunner: could not start the command: ${error instanceof Error ? error.message : String(error)}`;
-            vscode.window.showErrorMessage(msg);
-            outputChannel.appendLine(`[Error] ${msg}`);
+            reportError(describeStartError(error, launch.program, root), title);
+        } finally {
+            runCounts.set(name, (runCounts.get(name) ?? 1) - 1);
+            render(name);
         }
-    });
+    }
 
-    context.subscriptions.push(disposable);
+    /** Logs and shows an error. Does not wait for the user to close the notification. */
+    function reportError(message: string, title?: string): void {
+        outputChannel.appendLine(`${title ? `[${title}] ` : ''}[Error] ${message}`);
+        const showLog = 'Show Log';
+        vscode.window.showErrorMessage(`HostRunner: ${title ? `${title}: ` : ''}${message}`, showLog).then(choice => {
+            if (choice === showLog) {
+                outputChannel.show();
+            }
+        });
+    }
+
+    function warnAboutRemovedSettings(): void {
+        const removed = findRemovedSettings(key => getConfig().get(key), process.env);
+        if (removed.length === 0) {
+            return;
+        }
+        const message = `HostRunner: ${removed.join(', ')} no longer ${removed.length === 1 ? 'works' : 'work'}. Use hostrunner.buttons instead.`;
+        outputChannel.appendLine(`[Warning] ${message}`);
+        const openNotes = 'Migration Notes';
+        vscode.window.showWarningMessage(message, openNotes).then(choice => {
+            if (choice === openNotes) {
+                vscode.env.openExternal(vscode.Uri.parse(MIGRATION_URL));
+            }
+        });
+    }
 }
-
 export function deactivate() { }

@@ -1,5 +1,16 @@
 {
-    "hostrunner.buttonLabel": "Greetings",
-    "hostrunner.scriptPath": "./app",
-    "hostrunner.scriptArgs": "Pete"
+    "hostrunner.buttons": {
+        "greet": {
+            "label": "Greetings",
+            "icon": "smiley",
+            "program": "uv",
+            "args": ["run", "--script", "app", "Pete"]
+        },
+        "version": {
+            "label": "",
+            "icon": "info",
+            "program": "uv",
+            "args": ["--version"]
+        }
+    }
 }

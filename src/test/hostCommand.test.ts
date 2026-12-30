@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { CommandInputs, describeFailure, resolveCommand, runHostCommand } from '../hostCommand';
+import { createLinePrefixer, describeFailure, describeStartError, runProgram } from '../hostCommand';
 
 const isWindowsHost = process.platform === 'win32';
 
@@ -11,19 +11,19 @@ suite('Failure report', () => {
         describeFailure({ code, signal, stdoutTail, stderrTail });
 
     test('shows an error that was printed to stdout', () => {
-        assert.strictEqual(failure('No device found\r\n', '', 249), 'the command failed with exit code 249: No device found');
+        assert.strictEqual(failure('No device found\r\n', '', 249), 'the program failed with exit code 249: No device found');
     });
 
     test('shows both streams, stderr first', () => {
-        assert.strictEqual(failure('out\n', 'err\n'), 'the command failed with exit code 1: err\nout');
+        assert.strictEqual(failure('out\n', 'err\n'), 'the program failed with exit code 1: err\nout');
     });
 
-    test('says so when the command printed nothing', () => {
-        assert.strictEqual(failure(' \n', ''), 'the command failed with exit code 1 and printed nothing');
+    test('says so when the program printed nothing', () => {
+        assert.strictEqual(failure(' \n', ''), 'the program failed with exit code 1 and printed nothing');
     });
 
-    test('names the signal that stopped the command', () => {
-        assert.strictEqual(failure('', '', null, 'SIGTERM'), 'the command was stopped by signal SIGTERM and printed nothing');
+    test('names the signal that stopped the program', () => {
+        assert.strictEqual(failure('', '', null, 'SIGTERM'), 'the program was stopped by signal SIGTERM and printed nothing');
     });
 
     test('keeps the end of long output without losing stderr', () => {
@@ -32,112 +32,125 @@ suite('Failure report', () => {
     });
 });
 
-suite('hostCommand', function () {
+suite('Starting a program', function () {
     this.timeout(30_000);
     let root: string;
-
-    suiteSetup(() => {
-        // Space, quote and dollar sign: all legal in paths, all special to a shell.
-        root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hostrunner-')), "it's $HOME dir");
-        fs.mkdirSync(root);
-        fs.writeFileSync(path.join(root, 'tool.cmd'), '@echo RAN %*\r\n');
-        fs.writeFileSync(path.join(root, 'hello.js'), 'console.log("HELLO", process.argv.slice(2).join(","))');
-        fs.writeFileSync(path.join(root, 'fail.js'), 'console.log("useful"); console.error("oops"); process.exitCode = 3;');
-        fs.writeFileSync(path.join(root, 'big.js'), 'process.stdout.write("x".repeat(2000000) + "END")');
-        fs.writeFileSync(path.join(root, 'slow.js'), 'console.log("first"); setTimeout(() => console.log("second"), 1500)');
-    });
-
-    suiteTeardown(() => fs.rmSync(path.dirname(root), { recursive: true, force: true }));
-
-    const inputs = (over: Partial<CommandInputs>): CommandInputs =>
-        ({ root, command: '', runner: '', scriptPath: '', scriptArgs: '', ...over });
-
-    async function run(over: Partial<CommandInputs>, onOutput: (text: string) => void = () => { }) {
-        const resolved = resolveCommand(inputs(over), isWindowsHost);
-        assert.ok(resolved.ok, resolved.ok ? '' : resolved.error);
-        let output = '';
-        const result = await runHostCommand(resolved.commandLine, {
-            cwd: root, isWindowsHost, onOutput: text => { output += text; onOutput(text); }
-        });
-        return { ...result, output };
-    }
 
     // Under the VS Code test host execPath is Code.exe, so look node up on PATH instead.
     const nodeExe = (process.env.PATH ?? '').split(path.delimiter)
         .map(dir => path.join(dir, isWindowsHost ? 'node.exe' : 'node')).find(p => fs.existsSync(p)) ?? 'node';
 
-    test('launches a script without a runner on Windows', async function () {
-        if (!isWindowsHost) { this.skip(); }
-        assert.match((await run({ scriptPath: './tool.cmd' })).output, /^RAN/);
+    suiteSetup(() => {
+        // Space, quote and dollar sign: all legal in paths, all special to a shell.
+        root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hostrunner-')), "it's $HOME dir");
+        fs.mkdirSync(root);
+        fs.writeFileSync(path.join(root, 'args.js'), 'console.log(JSON.stringify(process.argv.slice(2)))');
+        fs.writeFileSync(path.join(root, 'cwd.js'), 'console.log(process.cwd())');
+        fs.writeFileSync(path.join(root, 'fail.js'), 'console.log("useful"); console.error("oops"); process.exitCode = 3;');
+        fs.writeFileSync(path.join(root, 'big.js'), 'process.stdout.write("x".repeat(2000000) + "END")');
+        fs.writeFileSync(path.join(root, 'slow.js'), 'console.log("first"); setTimeout(() => console.log("second"), 1500)');
+        fs.writeFileSync(path.join(root, 'tool.cmd'), '@echo RAN\r\n');
     });
 
-    test('passes arguments to a script without a runner on Windows', async function () {
-        if (!isWindowsHost) { this.skip(); }
-        assert.match((await run({ scriptPath: './tool.cmd', scriptArgs: '--x 1' })).output, /^RAN --x 1/);
+    suiteTeardown(() => fs.rmSync(path.dirname(root), { recursive: true, force: true }));
+
+    async function run(program: string, args: string[], onOutput: (text: string) => void = () => { }) {
+        let output = '';
+        const result = await runProgram({ program, args }, { cwd: root, onOutput: text => { output += text; onOutput(text); } });
+        return { ...result, output };
+    }
+
+    test('finds a bare name on PATH and starts it in root', async () => {
+        assert.strictEqual((await run('node', ['cwd.js'])).output.trim(), fs.realpathSync(root));
     });
 
-    test('accepts a quoted runner path', async () => {
-        assert.match((await run({ runner: `"${nodeExe}"`, scriptPath: 'hello.js', scriptArgs: 'a b' })).output, /HELLO a,b/);
+    test('starts a program from a full path', async () => {
+        assert.strictEqual((await run(nodeExe, ['args.js'])).output.trim(), '[]');
     });
 
-    test('accepts a bare runner name', async () => {
-        assert.match((await run({ runner: 'node', scriptPath: 'hello.js' })).output, /HELLO/);
+    test('passes arguments exactly as written', async () => {
+        const args = ['a b', '$HOME', '%PATH%', `it's "quoted"`, 'c:\\dir\\', '*', '&& echo x', ''];
+        assert.deepStrictEqual(JSON.parse((await run('node', ['args.js', ...args])).output), args);
     });
 
-    test('does not add a second call operator to a runner that has one', () => {
-        const resolved = resolveCommand(
-            { root: 'C:\\r', command: '', runner: '& "C:\\a b\\t.exe"', scriptPath: 's.py', scriptArgs: '' }, true);
-        assert.deepStrictEqual(resolved, { ok: true, commandLine: `& "C:\\a b\\t.exe" 'C:\\r\\s.py'` });
-    });
-
-    test('runs a custom command in root without a script path', async () => {
-        assert.match((await run({ command: 'node hello.js custom' })).output, /HELLO custom/);
-    });
-
-    test('custom command takes precedence over the script settings', () => {
-        assert.deepStrictEqual(
-            resolveCommand(inputs({ command: 'custom', runner: 'node', scriptPath: 'hello.js', scriptArgs: 'x' }), isWindowsHost),
-            { ok: true, commandLine: 'custom' });
-    });
-
-    test('asks for a command or a script path when neither is set', () => {
-        const resolved = resolveCommand(inputs({}), isWindowsHost);
-        assert.ok(!resolved.ok);
-        assert.match(resolved.error, /hostrunner\.command/);
-    });
-
-    test('rejects an absolute script path', () => {
-        assert.strictEqual(resolveCommand(inputs({ scriptPath: path.join(root, 'hello.js') }), isWindowsHost).ok, false);
+    test('a bare name never starts a program that is only in root', async () => {
+        const name = 'hostrunner-only-in-root';
+        fs.copyFileSync(nodeExe, path.join(root, isWindowsHost ? `${name}.exe` : name));
+        const before = process.env.NoDefaultCurrentDirectoryInExePath;
+        delete process.env.NoDefaultCurrentDirectoryInExePath;
+        try {
+            await assert.rejects(run(name, ['-v']), { code: 'ENOENT' });
+            assert.strictEqual(process.env.NoDefaultCurrentDirectoryInExePath, undefined, 'the environment is restored');
+        } finally {
+            if (before !== undefined) { process.env.NoDefaultCurrentDirectoryInExePath = before; }
+        }
     });
 
     test('does not truncate output above 1 MB', async () => {
-        const result = await run({ command: 'node big.js' });
+        const result = await run('node', ['big.js']);
         assert.strictEqual(result.code, 0);
         assert.ok(result.output.endsWith('END'));
         assert.ok(result.stdoutTail.length < 10_000, 'only a bounded tail is retained');
     });
 
-    test('reports output and the real exit code when the command fails', async () => {
-        const result = await run({ command: 'node fail.js' });
+    test('reports output and the exit code when the program fails', async () => {
+        const result = await run('node', ['fail.js']);
         assert.strictEqual(result.code, 3);
-        assert.match(result.output, /useful/);
-        assert.match(result.output, /oops/);
+        assert.match(result.stdoutTail, /useful/);
         assert.match(result.stderrTail, /oops/);
-    });
-
-    test('reports failure for a command that does not exist', async () => {
-        assert.notStrictEqual((await run({ command: 'hostrunner-no-such-command' })).code, 0);
     });
 
     test('streams output before the process exits', async () => {
         let firstAt = 0;
-        await run({ command: 'node slow.js' }, () => { firstAt ||= Date.now(); });
+        await run('node', ['slow.js'], () => { firstAt ||= Date.now(); });
         assert.ok(Date.now() - firstAt > 1000, 'first output should arrive well before exit');
     });
 
-    test('rejects when the working directory does not exist', async () => {
-        await assert.rejects(runHostCommand('node -v', {
-            cwd: path.join(root, 'missing'), isWindowsHost, onOutput: () => { }
-        }));
+    async function startError(program: string, cwd = root): Promise<string> {
+        try {
+            await runProgram({ program, args: [] }, { cwd, onOutput: () => { } });
+        } catch (error) {
+            return describeStartError(error, program, cwd);
+        }
+        return assert.fail('the program started');
+    }
+
+    test('explains a program that does not exist', async () => {
+        assert.match(await startError('hostrunner-no-such-program'), /"hostrunner-no-such-program" was not found/);
+    });
+
+    test('explains a root that does not exist', async () => {
+        assert.match(await startError('node', path.join(root, 'missing')), /root .*missing.* does not exist/);
+    });
+
+    test('explains that a batch file needs a shell on Windows', async function () {
+        if (!isWindowsHost) { this.skip(); }
+        assert.match(await startError(path.join(root, 'tool.cmd')), /cmd\.exe/);
+    });
+});
+
+suite('Marking log lines', () => {
+    function collect(...chunks: string[]) {
+        const lines: string[] = [];
+        const prefixer = createLinePrefixer('[Flash] ', line => lines.push(line));
+        chunks.forEach(prefixer.write);
+        prefixer.end();
+        return lines;
+    }
+
+    test('marks each line, also when a line arrives in pieces', () => {
+        assert.deepStrictEqual(collect('one\ntw', 'o\nthree'), ['[Flash] one', '[Flash] two', '[Flash] three']);
+    });
+
+    test('handles Windows line ends, also when split between chunks', () => {
+        assert.deepStrictEqual(collect('one\r', '\ntwo\r\n'), ['[Flash] one', '[Flash] two']);
+    });
+
+    test('a progress display that redraws its line is shown step by step', () => {
+        assert.deepStrictEqual(collect('10%\r20%\r', '30%\n'), ['[Flash] 10%', '[Flash] 20%', '[Flash] 30%']);
+    });
+
+    test('keeps empty lines and adds none at the end', () => {
+        assert.deepStrictEqual(collect('one\n\ntwo\n'), ['[Flash] one', '[Flash] ', '[Flash] two']);
     });
 });

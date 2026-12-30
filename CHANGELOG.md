@@ -5,6 +5,23 @@ All notable changes to the "hostrunner" extension will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - Unreleased
+
+### Added
+- Setting `hostrunner.buttons`: any number of named status bar buttons, each with its own `program`, `args`, `label` and `icon`.
+- Placeholders `${root}` and `${env:NAME}` in `program` and `args`.
+- A button shows a spinner while its program runs, and a tick after success. Pressing it again asks before starting a second copy.
+- `hostrunner.run` accepts a button name, for keyboard shortcuts.
+
+### Changed
+- **Breaking:** programs are started directly, without a shell. Arguments reach the program exactly as written.
+- **Breaking:** command `hostrunner.runScript` is now `hostrunner.run`.
+- Log lines are marked with the name of their button.
+- Successful runs no longer show a notification.
+
+### Removed
+- **Breaking:** settings `command`, `scriptPath`, `scriptRunner`, `scriptArgs` and `buttonLabel`, and the environment variables `HOSTRUNNER_SCRIPT` and `HOSTRUNNER_CMD`. A warning appears while they still have a value. See "Migrating from 0.2" in the README.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added
