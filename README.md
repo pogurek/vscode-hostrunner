@@ -45,7 +45,7 @@ Three ideas, and they are simpler than in previous versions of this extension:
 2. **`scriptPath` is always relative to `root`.** Absolute values are rejected.
 3. **The container path is never used.** `/workspaces/...` means nothing to a host process, so the workspace folder is not consulted at all.
 
-The path flavour follows from the topology. On a Windows client, `root` is a UNC path and joining uses Windows rules; on a Linux client, both are POSIX. Forward slashes in `scriptPath` are normalised either way, so `./scripts/app.py` is correct on both.
+The path flavour follows from the topology. On a Windows client, `root` is a Windows path (UNC into WSL, or a local one such as `C:\hostrunner`) and joining uses Windows rules; on a Linux client, both are POSIX. Forward slashes in `scriptPath` are normalised either way, so `./scripts/app.py` is correct on both.
 
 ## Settings
 
@@ -124,7 +124,9 @@ Note that `scriptPath` and `scriptArgs` are identical in both — only the host-
 
 ### Files on another machine (SSH)
 
-Over SSH, or with a Dev Container on an SSH host, the project files are not on your computer. Point `root` at a local folder that holds a script, and let the script fetch what it needs. For example, `/home/pete/hostrunner/flash.sh` flashes a Raspberry Pi Pico plugged into the client:
+Over SSH, or with a Dev Container on an SSH host, the project files are not on your computer. Point `root` at a local folder that holds a script, and let the script fetch what it needs.
+
+**Linux client.** For example, `/home/pete/hostrunner/flash.sh` flashes a Raspberry Pi Pico plugged into the client:
 
 ```sh
 #!/bin/sh
@@ -140,11 +142,38 @@ Set `HOSTRUNNER_ROOT=/home/pete/hostrunner` on your computer, and commit the res
 }
 ```
 
-The script runs without a terminal, so `scp` cannot ask for a password. Use an SSH key that is loaded in your agent.
+**Windows client.** The same with PowerShell, in `C:\hostrunner\flash.ps1`:
+
+```powershell
+scp pico:my-pico/build/app.uf2 "$env:TEMP\app.uf2"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+picotool load -f -x "$env:TEMP\app.uf2"
+exit $LASTEXITCODE
+```
+
+Set these environment variables on your computer:
+
+```text
+HOSTRUNNER_ROOT=C:\hostrunner
+HOSTRUNNER_CMD=powershell.exe -ExecutionPolicy Bypass -File
+```
+
+and commit the rest:
+
+```json
+{
+    "hostrunner.scriptPath": "./flash.ps1",
+    "hostrunner.buttonLabel": "Flash Pico"
+}
+```
+
+On both, the script runs without a terminal, so `scp` cannot ask for a password. Use an SSH key that is loaded in your agent.
 
 ## Diagnostics
 
-Everything the extension does is written to the **HostRunner** output channel (View → Output → HostRunner). At startup it records the detected topology and the resolved environment variables; on each button press it records the source of every resolved value (`env` or `settings`), the final script path, the working directory, the exact command, and the process output as it arrives.
+Everything the extension does is written to the **HostRunner** output channel (View → Output → HostRunner). At startup it records the detected topology, the workspace and its remote, and the resolved environment variables; on each button press it records the source of every resolved value (`env` or `settings`), the final script path, the working directory, the exact command, and the process output as it arrives.
+
+When a command fails, the error notification shows the end of its output and has a **Show Log** button that opens this channel.
 
 If something does not behave, that log is the first place to look — in particular the `[Config]` lines, which show whether a value came from a setting or was overridden by the environment.
 

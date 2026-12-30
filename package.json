@@ -2,7 +2,7 @@
   "name": "hostrunner",
   "displayName": "HostRunner",
   "description": "Adds a status bar button to execute the host application with the provided argument.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "pogurek",
   "extensionKind": [
     "ui"
@@ -47,7 +47,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "markdownDescription": "**Required.** Absolute path, on the *host* filesystem, to the repository root. Used as the working directory of the launched process and as the base for `#hostrunner.scriptPath#`.\n\nThe expected form depends on where VS Code itself runs:\n- **Windows client** (WSL → dev container): a UNC path into the distro, e.g. `\\\\wsl.localhost\\Ubuntu\\home\\pete\\github\\my-repo`.\n- **Linux client** (native → dev container): a POSIX path, e.g. `/home/pete/github/my-repo`.\n\nThis is *not* the path inside the container (`/workspaces/...`) — the process runs on the host, not in the container. Overridden by the `HOSTRUNNER_ROOT` environment variable of the host VS Code process."
+          "markdownDescription": "**Required.** Absolute path, on the *host* filesystem, to the repository root, or to a local folder with your script when the project files are on another machine. Used as the working directory of the launched process and as the base for `#hostrunner.scriptPath#`.\n\nThe expected form depends on where VS Code itself runs:\n- **Windows client** (WSL → dev container): a UNC path into the distro, e.g. `\\\\wsl.localhost\\Ubuntu\\home\\pete\\github\\my-repo`.\n- **Windows client** (SSH): a local path, e.g. `C:\\hostrunner`.\n- **Linux client** (dev container or SSH): a POSIX path, e.g. `/home/pete/github/my-repo`.\n\nThis is *not* the path inside the container (`/workspaces/...`) or on the SSH host — the process runs on the computer where VS Code runs. Overridden by the `HOSTRUNNER_ROOT` environment variable of the host VS Code process."
         },
         "hostrunner.command": {
           "type": "string",
