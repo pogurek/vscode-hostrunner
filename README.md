@@ -76,6 +76,20 @@ Each of the three path-like inputs can come from either a setting or a host envi
 
 The variables are read from the environment of the **host VS Code process**, which is why they can carry host-specific values that would be wrong if committed to a repository. The intended division of labour: commit `scriptPath` and `scriptArgs` to `.vscode/settings.json` so the whole team shares them, and let each developer set `HOSTRUNNER_ROOT` (and `HOSTRUNNER_CMD`, if their tool lives elsewhere) to match their own machine. Setting the variables requires restarting VS Code, since the environment is captured at process start.
 
+### Repository defaults with a per-user `root`
+
+Commit the shared settings without `hostrunner.root`, and let each user set it on their own computer. On Windows, in PowerShell:
+
+```powershell
+[Environment]::SetEnvironmentVariable('HOSTRUNNER_ROOT', '\\wsl.localhost\Ubuntu\home\pete\github\my-repo', 'User')
+```
+
+On Linux, set the variable in the environment that VS Code starts from. Then quit VS Code completely and start it again.
+
+* Do not rely on user settings for this: VS Code gives workspace settings priority over them, so a value committed in `.vscode/settings.json` wins.
+* You can commit a default `root`, and the environment variable still overrides it. Without a default, a user who has not set the variable gets a clear error instead of someone else's path.
+* The variable applies to every repository opened in that VS Code process. It cannot hold a different `root` for each one.
+
 ## Workspace Trust
 
 HostRunner runs commands on your host, outside the container, and a repository can define them in `.vscode/settings.json`. The extension is therefore disabled in Restricted Mode. Trust a workspace only after checking its `hostrunner.*` settings.
@@ -121,6 +135,42 @@ Backslashes are doubled because JSON escapes them — a UNC path beginning `\\` 
 ```
 
 Note that `scriptPath` and `scriptArgs` are identical in both — only the host-specific settings differ, which is exactly the split the setting scopes encourage.
+
+### Parameters from a JSON file
+
+HostRunner does not read parameter files itself, but the script or the host shell can. Relative paths resolve against `root`, and the file must be readable from the host. The file is read on every run. For example, `params.json` in `root`:
+
+```json
+{ "device": "MCXN947", "speed": 4000 }
+```
+
+**Script.** Pass the file name and let the script parse it:
+
+```json
+{
+    "hostrunner.scriptPath": "./scripts/app.py",
+    "hostrunner.scriptRunner": "python.exe",
+    "hostrunner.scriptArgs": "--config params.json"
+}
+```
+
+To let users override single values, commit `params.json` with the defaults, add `params.local.json` to `.gitignore`, and have the script apply the second file over the first. HostRunner does not merge them.
+
+**Windows client, custom command.** PowerShell reads the file:
+
+```json
+{
+    "hostrunner.command": "$p = Get-Content -Raw params.json | ConvertFrom-Json; & 'C:\\Program Files\\SEGGER\\JLink\\JLink.exe' -device $p.device -speed $p.speed"
+}
+```
+
+**Linux client, custom command.** This needs `jq` on the host:
+
+```json
+{
+    "hostrunner.command": "JLinkExe -device \"$(jq -r .device params.json)\" -speed \"$(jq -r .speed params.json)\""
+}
+```
 
 ### Files on another machine (SSH)
 
