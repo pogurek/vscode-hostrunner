@@ -1,12 +1,14 @@
 import * as vscode from 'vscode';
-import { decodeAuthority, describeTopology, detectHostFolder, detectTopology, hostOs, isSupported } from './host';
+import { canReopenInContainer, decodeAuthority, describeTopology, detectHostFolder, detectTopology, hostOs, isSupported } from './host';
 import { Button, buttonText, combineButtons, findRemovedSettings, resolveLaunch, resolveRoot } from './buttons';
 import { createLinePrefixer, describeFailure, describeStartError, runProgram } from './hostCommand';
 
 const MIGRATION_URL = 'https://github.com/pogurek/vscode-hostrunner#migrating-from-02';
 const DONE_MS = 3000;
+// The places where Dev Containers looks for a configuration, relative to the workspace folder.
+const DEV_CONTAINER_CONFIGS = '{.devcontainer.json,.devcontainer/devcontainer.json,.devcontainer/*/devcontainer.json}';
 
-export function activate(context: vscode.ExtensionContext) {
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
     // 1. Create an Output Channel for production-visible logging
     const outputChannel = vscode.window.createOutputChannel('HostRunner');
     context.subscriptions.push(outputChannel);
@@ -25,6 +27,11 @@ export function activate(context: vscode.ExtensionContext) {
 
     // --- Guard: refuse to operate outside the supported topologies ---
     if (!isSupported(topology)) {
+        if (canReopenInContainer(topology) && await hasDevContainerConfig()) {
+            // Dev Containers offers to reopen the folder; an error next to that would only confuse.
+            outputChannel.appendLine('[Environment] This folder has a dev container. Reopen it in the container to use HostRunner.');
+            return; // inert, like below
+        }
         const message =
             'HostRunner: unsupported environment. This extension requires a dev container ' +
             'or an SSH remote, opened from a Windows or Linux client. ' +
@@ -140,6 +147,16 @@ export function activate(context: vscode.ExtensionContext) {
             }
         }
     );
+
+    async function hasDevContainerConfig(): Promise<boolean> {
+        try {
+            // `null` turns off `files.exclude`, which could hide the configuration.
+            return (await vscode.workspace.findFiles(DEV_CONTAINER_CONFIGS, null, 1)).length > 0;
+        } catch (error) {
+            outputChannel.appendLine(`[Warning] Could not look for a dev container configuration: ${error}`);
+            return false;
+        }
+    }
 
     /** A name comes from a status bar button or a keyboard shortcut; without one, the user chooses. */
     async function chooseButton(name: unknown): Promise<Button | undefined> {

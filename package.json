@@ -2,7 +2,7 @@
   "name": "hostrunner",
   "displayName": "HostRunner",
   "description": "Adds status bar buttons that start programs on the host from a Dev Container or Remote-SSH window.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "pogurek",
   "extensionKind": [
     "ui"

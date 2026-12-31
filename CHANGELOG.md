@@ -5,6 +5,11 @@ All notable changes to the "hostrunner" extension will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-31
+
+### Changed
+- No error notification in a local or WSL window whose folder has a dev container configuration. Only the offer of Dev Containers to reopen the folder appears.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
