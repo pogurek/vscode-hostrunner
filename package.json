@@ -42,12 +42,12 @@
           "default": "",
           "scope": "window",
           "ignoreSync": true,
-          "markdownDescription": "**Required.** Absolute path, on the *host* filesystem, to the repository root, or to a local folder with your scripts when the project files are on another machine. Every program in `#hostrunner.buttons#` starts in this folder, and relative paths are based on it.\n\nThe expected form depends on where VS Code itself runs:\n- **Windows client** (WSL → dev container): a UNC path into the distro, e.g. `\\\\wsl.localhost\\Ubuntu\\home\\pete\\github\\my-repo`.\n- **Windows client** (SSH): a local path, e.g. `C:\\hostrunner`.\n- **Linux client** (dev container or SSH): a POSIX path, e.g. `/home/pete/github/my-repo`.\n\nThis is *not* the path inside the container (`/workspaces/...`) or on the SSH host — the process runs on the computer where VS Code runs. Overridden by the `HOSTRUNNER_ROOT` environment variable of the host VS Code process."
+          "markdownDescription": "Absolute path of the folder, on the *host* filesystem, where programs start. Relative paths are based on it.\n\n**In a local dev container you do not need it:** HostRunner detects the folder of the project. Set it over SSH, where the project is on another machine, or to use another folder.\n\nButtons from user settings use the value from user settings, and buttons of a project use the value of the project. A button can also have its own `root`.\n\nExamples: `C:\\hostrunner` or `\\\\wsl.localhost\\Ubuntu\\home\\pete\\my-repo` on Windows, `/home/pete/hostrunner` on Linux. This is *not* the path inside the container (`/workspaces/...`) or on the SSH host."
         },
         "hostrunner.buttons": {
           "type": "object",
           "default": {},
-          "markdownDescription": "Status bar buttons, by name. Each one starts a program on the host, in `#hostrunner.root#` and without a shell, so arguments need no quoting.\n\n`program` and `args` can contain `${root}` and `${env:NAME}` (an environment variable of the host VS Code process).",
+          "markdownDescription": "Status bar buttons, by name. Each one starts a program on the host, without a shell, so arguments need no quoting.\n\n`${root}` in `program` and `args` is the folder where the button runs.",
           "additionalProperties": {
             "type": "object",
             "required": [
@@ -88,6 +88,10 @@
                 },
                 "default": [],
                 "description": "Arguments, one per item. They reach the program exactly as written, apart from placeholders."
+              },
+              "root": {
+                "type": "string",
+                "markdownDescription": "Folder on the host for this button only, as an absolute path. `${root}` stands for the folder it would use otherwise, so `${root}/tools` is a subfolder."
               }
             }
           }

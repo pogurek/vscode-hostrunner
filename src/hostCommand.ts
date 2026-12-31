@@ -85,9 +85,12 @@ function withPathLookupOnly<T>(start: (env: NodeJS.ProcessEnv) => T): T {
 export function describeStartError(error: unknown, program: string, root: string): string {
     const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
     if (code === 'ENOENT') {
-        return fs.existsSync(root)
-            ? `the program "${program}" was not found. Use a name that is on the host's PATH, a full path, or a path relative to root.`
-            : `root "${root}" does not exist on the host.`;
+        if (!fs.existsSync(root)) {
+            return `root "${root}" does not exist on the host.`;
+        }
+        return `the program "${program}" was not found. ` + (/[\\/]/.test(program)
+            ? 'Use a name that is on the PATH of the host, a full path, or a path relative to root.'
+            : 'Add its folder to the PATH of the host, then close all VS Code windows and restart VS Code.');
     }
     if (code === 'EINVAL' && /\.(cmd|bat)$/i.test(program)) {
         return `"${program}" is a batch file. Use "cmd.exe" as the program, with "/c" and the file as arguments.`;

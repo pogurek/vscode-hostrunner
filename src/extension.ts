@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
-import * as path from 'path';
-import { decodeAuthority, describeTopology, detectTopology, hostOs, isSupported } from './host';
-import { Button, buttonText, findRemovedSettings, readButtons, resolveLaunch } from './buttons';
+import { decodeAuthority, describeTopology, detectHostFolder, detectTopology, hostOs, isSupported } from './host';
+import { Button, buttonText, combineButtons, findRemovedSettings, resolveLaunch, resolveRoot } from './buttons';
 import { createLinePrefixer, describeFailure, describeStartError, runProgram } from './hostCommand';
 
 const MIGRATION_URL = 'https://github.com/pogurek/vscode-hostrunner#migrating-from-02';
@@ -39,20 +38,26 @@ export function activate(context: vscode.ExtensionContext) {
     // From here on, `topology` is narrowed to SupportedTopology.
     outputChannel.appendLine(`[Environment] Supported topology confirmed: ${topology.kind}`);
 
-    // Host path flavour depends on the client OS:
-    //   Windows client -> root is \\wsl.localhost\<distro>\... (UNC) or C:\...
-    //   Linux client   -> root is /home/... (POSIX)
-    const isWindowsHost = hostOs(topology) === 'windows';
-    const hostPath = isWindowsHost ? path.win32 : path.posix;
-
-    outputChannel.appendLine(`[Environment] Host path flavour: ${isWindowsHost ? 'win32' : 'posix'}`);
-    const envRoot = process.env.HOSTRUNNER_ROOT;
-    outputChannel.appendLine(envRoot
-        ? `[Info] Found host env var: HOSTRUNNER_ROOT = "${envRoot}"`
-        : '[Info] Host env var HOSTRUNNER_ROOT not found.');
+    // The host folder of a dev container. Over SSH there is none: the project is on another computer.
+    const os = hostOs(topology);
+    const detectedRoot = detectHostFolder(workspaceUri?.authority ?? '', os);
+    outputChannel.appendLine(`[Environment] Detected project folder on the host: ${detectedRoot ?? 'none'}`);
 
     const getConfig = () => vscode.workspace.getConfiguration('hostrunner');
-    const getButtons = () => readButtons(getConfig().get('buttons'));
+    // VS Code merges both levels into one value. HostRunner needs them apart, so that each button gets the root of its own level.
+    const getLevels = (key: string) => {
+        const values = getConfig().inspect<unknown>(key);
+        return { user: values?.globalValue, project: values?.workspaceValue };
+    };
+    const getButtons = () => {
+        const { user, project } = getLevels('buttons');
+        return combineButtons(user, project);
+    };
+    const getRoots = () => {
+        const { user, project } = getLevels('root');
+        const text = (value: unknown) => typeof value === 'string' ? value : undefined;
+        return { user: text(user), project: text(project), detected: detectedRoot };
+    };
 
     warnAboutRemovedSettings();
     outputChannel.appendLine('--------------------------------------------------');
@@ -180,26 +185,22 @@ export function activate(context: vscode.ExtensionContext) {
             }
         }
 
-        const root = envRoot || getConfig().get<string>('root') || '';
-        if (!root) {
-            reportError('root is not defined (HOSTRUNNER_ROOT or hostrunner.root).', title);
+        if (!button.launch.ok) {
+            reportError(button.launch.error, title);
             return;
         }
-        if (!hostPath.isAbsolute(root)) {
-            reportError(isWindowsHost
-                ? `root must be an absolute Windows/UNC path (e.g. \\\\wsl.localhost\\<distro>\\home\\...). Provided: "${root}"`
-                : `root must be an absolute POSIX path. Provided: "${root}"`, title);
+        const root = resolveRoot(button, getRoots(), os);
+        if (!root.ok) {
+            reportError(root.error, title);
             return;
         }
-        const launch = button.launch.ok
-            ? resolveLaunch(button.launch, { root, isWindowsHost, env: process.env })
-            : button.launch;
+        const launch = resolveLaunch(button.launch, { root: root.root, os });
         if (!launch.ok) {
             reportError(launch.error, title);
             return;
         }
 
-        outputChannel.appendLine(`${tag} Root: "${root}" (${envRoot ? 'env' : 'settings'})`);
+        outputChannel.appendLine(`${tag} Root: "${root.root}" (${root.source})`);
         outputChannel.appendLine(`${tag} Program: ${launch.program}`);
         outputChannel.appendLine(`${tag} Arguments: ${JSON.stringify(launch.args)}`);
 
@@ -210,7 +211,7 @@ export function activate(context: vscode.ExtensionContext) {
         clearDone(name);
         render(name);
         try {
-            const result = await runProgram(launch, { cwd: root, onOutput: (text, stream) => log[stream].write(text) });
+            const result = await runProgram(launch, { cwd: root.root, onOutput: (text, stream) => log[stream].write(text) });
             log.stdout.end();
             log.stderr.end();
             if (result.code === 0) {
@@ -220,7 +221,7 @@ export function activate(context: vscode.ExtensionContext) {
                 reportError(describeFailure(result), title);
             }
         } catch (error) {
-            reportError(describeStartError(error, launch.program, root), title);
+            reportError(describeStartError(error, launch.program, root.root), title);
         } finally {
             runCounts.set(name, (runCounts.get(name) ?? 1) - 1);
             render(name);
@@ -243,7 +244,7 @@ export function activate(context: vscode.ExtensionContext) {
         if (removed.length === 0) {
             return;
         }
-        const message = `HostRunner: ${removed.join(', ')} no longer ${removed.length === 1 ? 'works' : 'work'}. Use hostrunner.buttons instead.`;
+        const message = `HostRunner: ${removed.join(', ')} no longer ${removed.length === 1 ? 'works' : 'work'}. The migration notes say what to use instead.`;
         outputChannel.appendLine(`[Warning] ${message}`);
         const openNotes = 'Migration Notes';
         vscode.window.showWarningMessage(message, openNotes).then(choice => {

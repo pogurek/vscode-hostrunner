@@ -116,7 +116,7 @@ suite('Starting a program', function () {
     }
 
     test('explains a program that does not exist', async () => {
-        assert.match(await startError('hostrunner-no-such-program'), /"hostrunner-no-such-program" was not found/);
+        assert.match(await startError('hostrunner-no-such-program'), /"hostrunner-no-such-program" was not found.*PATH.*restart VS Code/);
     });
 
     test('explains a root that does not exist', async () => {
