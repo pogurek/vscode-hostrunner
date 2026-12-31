@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Placeholders `${root}` and `${env:NAME}` in `program` and `args`.
 - A button shows a spinner while its program runs, and a tick after success. Pressing it again asks before starting a second copy.
 - `hostrunner.run` accepts a button name, for keyboard shortcuts.
+- Example project in `examples/wsl-devcontainer`, for Docker and Podman.
+- When VS Code blocks a `\\wsl.localhost\...` path, the error names the setting that allows it. The README explains it too.
 
 ### Changed
 - **Breaking:** programs are started directly, without a shell. Arguments reach the program exactly as written.

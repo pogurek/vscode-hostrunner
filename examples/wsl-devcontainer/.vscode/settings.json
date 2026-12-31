@@ -1,0 +1,44 @@
+{
+    "hostrunner.root": "REPLACE_WITH_YOUR_PATH",
+    "hostrunner.buttons": {
+        "where": {
+            "label": "Where am I",
+            "icon": "home",
+            "program": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "host.ps1", "where", "two words", "a&b", "${root}"]
+        },
+        "hostname": {
+            "label": "",
+            "icon": "info",
+            "program": "hostname",
+            "args": []
+        },
+        "gui": {
+            "label": "Notepad",
+            "icon": "edit",
+            "program": "${env:SystemRoot}/System32/notepad.exe",
+            "args": ["${root}\\README.md"]
+        },
+        "slow": {
+            "label": "Slow",
+            "icon": "watch",
+            "program": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "host.ps1", "slow"]
+        },
+        "fail": {
+            "label": "Fail",
+            "icon": "error",
+            "program": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "host.ps1", "fail"]
+        },
+        "unset": {
+            "label": "Unset variable",
+            "icon": "question",
+            "program": "${env:HOSTRUNNER_TEST_UNSET}"
+        },
+        "broken": {
+            "label": "No program",
+            "icon": "warning"
+        }
+    }
+}

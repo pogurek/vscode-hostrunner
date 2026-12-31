@@ -37,6 +37,10 @@ The detection is possible precisely because the extension is UI-mode: `process.p
 * The target application must exist **on the host**, resolvable via the host `PATH` or given as an absolute host path.
 * If you launch a script rather than a binary, the host interpreter must be able to read it over the share. On a Windows client that means a Windows interpreter reading a `\\wsl.localhost\` path — the script is *not* executed inside WSL.
 
+## Example project
+
+[examples/wsl-devcontainer](examples/wsl-devcontainer/README.md) is a small project for a Windows client with WSL and Docker or Podman. Its README explains how to download it, set it up, and what each button should do.
+
 ## Buttons
 
 Each entry in `hostrunner.buttons` is one status bar button that starts one program:
@@ -124,6 +128,16 @@ On Linux, set the variable in the environment that VS Code starts from. Then qui
 * The variable applies to every repository opened in that VS Code process. It cannot hold a different `root` for each one.
 
 In JSON, backslashes are doubled: `"hostrunner.root": "\\\\wsl.localhost\\Ubuntu\\home\\pete\\github\\my-repo"`.
+
+### Allow `wsl.localhost` in VS Code
+
+On Windows, VS Code blocks paths that start with `\\` until you allow their host. If `root` is a `\\wsl.localhost\...` path, add this to your **user** settings and restart VS Code:
+
+```json
+"security.allowedUNCHosts": ["wsl.localhost"]
+```
+
+Workspace settings cannot set this. The entry must match the host in your path, so a `\\wsl$\...` path needs `"wsl$"`. It applies to VS Code and all its extensions.
 
 ## Workspace Trust
 

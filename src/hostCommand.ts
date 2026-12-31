@@ -92,6 +92,12 @@ export function describeStartError(error: unknown, program: string, root: string
     if (code === 'EINVAL' && /\.(cmd|bat)$/i.test(program)) {
         return `"${program}" is a batch file. Use "cmd.exe" as the program, with "/c" and the file as arguments.`;
     }
+    if (code === 'ERR_UNC_HOST_NOT_ALLOWED' && error instanceof Error) {
+        // The host comes from the message, because root or the program can be the blocked path.
+        const host = /'([^']+)'/.exec(error.message)?.[1];
+        return `VS Code blocks access to the network host ${host ? `"${host}"` : 'in this path'}. ` +
+            'Add the host to "security.allowedUNCHosts" in your user settings, then restart VS Code.';
+    }
     return `could not start "${program}": ${error instanceof Error ? error.message : String(error)}`;
 }
 

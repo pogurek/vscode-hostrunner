@@ -123,6 +123,16 @@ suite('Starting a program', function () {
         assert.match(await startError('node', path.join(root, 'missing')), /root .*missing.* does not exist/);
     });
 
+    test('names the setting when VS Code blocks a network path', () => {
+        // Only the runtime of VS Code raises this error; plain Node.js allows every host.
+        const error = Object.assign(
+            new Error("UNC host 'wsl.localhost' access is not allowed"), { code: 'ERR_UNC_HOST_NOT_ALLOWED' });
+        const text = describeStartError(error, 'uv', '\\\\wsl.localhost\\Ubuntu\\home\\pete\\my-repo');
+        assert.match(text, /"wsl\.localhost"/);
+        assert.match(text, /security\.allowedUNCHosts/);
+        assert.match(text, /user settings/);
+    });
+
     test('explains that a batch file needs a shell on Windows', async function () {
         if (!isWindowsHost) { this.skip(); }
         assert.match(await startError(path.join(root, 'tool.cmd')), /cmd\.exe/);
