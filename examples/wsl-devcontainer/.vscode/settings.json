@@ -1,5 +1,4 @@
 {
-    "hostrunner.root": "REPLACE_WITH_YOUR_PATH",
     "hostrunner.buttons": {
         "where": {
             "label": "Where am I",
@@ -16,7 +15,7 @@
         "gui": {
             "label": "Notepad",
             "icon": "edit",
-            "program": "${env:SystemRoot}/System32/notepad.exe",
+            "program": "notepad",
             "args": ["${root}\\README.md"]
         },
         "slow": {
@@ -31,10 +30,10 @@
             "program": "powershell.exe",
             "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "host.ps1", "fail"]
         },
-        "unset": {
-            "label": "Unset variable",
+        "missing": {
+            "label": "Not on PATH",
             "icon": "question",
-            "program": "${env:HOSTRUNNER_TEST_UNSET}"
+            "program": "hostrunner-no-such-program"
         },
         "broken": {
             "label": "No program",

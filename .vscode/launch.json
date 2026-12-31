@@ -13,9 +13,6 @@
                 "--extensionDevelopmentPath=${workspaceFolder}",
                 "${workspaceFolder}/test-workspace"
             ],
-            "env": {
-                "HOSTRUNNER_ROOT": "${workspaceFolder}/test-workspace"
-            },
             "outFiles": [
                 "${workspaceFolder}/dist/**/*.js"
             ],

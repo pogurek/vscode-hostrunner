@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Setting `hostrunner.buttons`: any number of named status bar buttons, each with its own `program`, `args`, `label` and `icon`.
-- Placeholders `${root}` and `${env:NAME}` in `program` and `args`.
+- In a local dev container, HostRunner detects the folder of the project on the host. `hostrunner.root` is no longer required there.
+- Personal and project buttons each use the `hostrunner.root` of their own settings. A button can also have its own `root`.
+- Placeholder `${root}` in `program` and `args`.
 - A button shows a spinner while its program runs, and a tick after success. Pressing it again asks before starting a second copy.
 - `hostrunner.run` accepts a button name, for keyboard shortcuts.
 - Example project in `examples/wsl-devcontainer`, for Docker and Podman.
@@ -25,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hostrunner.root` in the local user settings now works. VS Code ignored it in remote windows because of the scope of the setting.
 
 ### Removed
-- **Breaking:** settings `command`, `scriptPath`, `scriptRunner`, `scriptArgs` and `buttonLabel`, and the environment variables `HOSTRUNNER_SCRIPT` and `HOSTRUNNER_CMD`. A warning appears while they still have a value. See "Migrating from 0.2" in the README.
+- **Breaking:** settings `command`, `scriptPath`, `scriptRunner`, `scriptArgs` and `buttonLabel`, and the environment variables `HOSTRUNNER_SCRIPT`, `HOSTRUNNER_CMD` and `HOSTRUNNER_ROOT`. A warning appears while they still have a value. See "Migrating from 0.2" in the README.
 
 ## [0.2.0] - 2026-12-30
 

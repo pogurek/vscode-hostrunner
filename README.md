@@ -57,8 +57,8 @@ Each entry in `hostrunner.buttons` is one status bar button that starts one prog
         "trace": {
             "label": "Trace32",
             "icon": "bug",
-            "program": "${env:T32_EXE}",
-            "args": ["-s", "${root}/scripts/start.cmm"]
+            "program": "t32marm",
+            "args": ["-c", "${root}/t32/config.t32", "-s", "${root}/t32/start.cmm"]
         }
     }
 }
@@ -68,13 +68,14 @@ Each entry in `hostrunner.buttons` is one status bar button that starts one prog
 |---|---|---|
 | `program` | yes | Program to start, see [Path model](#path-model). |
 | `args` | no | List of arguments, one per item. |
+| `root` | no | Folder for this button only, see [Setting `root`](#setting-root). |
 | `label` | no | Button text. Without it, the entry name (`flash`) is shown. `""` gives a button with only an icon. |
 | `icon` | no | Name of a [VS Code icon](https://microsoft.github.io/vscode-codicons/dist/codicon.html). The default is `play`. Image files are not possible. |
 
 * The icon turns into a spinner while the program runs, and into a tick for a few seconds after success. A failure shows a notification.
 * Different buttons can run at the same time. Pressing one that is still running asks before it starts a second copy.
 * Changes to the settings apply immediately.
-* VS Code merges entries from user and workspace settings, so you can add personal buttons next to those of the repository. If both define the same name, the workspace wins.
+* Buttons in your user settings appear next to those of the project. If both define the same name, the button of the project replaces yours completely.
 
 ### No shell
 
@@ -86,14 +87,9 @@ Programs are started directly, not through a shell. Arguments therefore need no 
 
 ### Placeholders
 
-`program` and `args` can contain two placeholders:
+`${root}` in `program` and `args` is the full path of the folder where the button runs. Use it for tools that need a full path. Any other placeholder stops the run with an error.
 
-| Placeholder | Value |
-|---|---|
-| `${root}` | The resolved `root` |
-| `${env:NAME}` | Environment variable `NAME` of the host VS Code process |
-
-An unset variable or an unknown placeholder stops the run with an error. The filled-in values appear in the log, so do not pass secrets as arguments. The program inherits the environment of VS Code and can read them from there.
+The arguments appear in the log, so do not pass secrets in them. The program inherits the environment of VS Code and can read them from there.
 
 ### Command Palette and keyboard shortcuts
 
@@ -105,33 +101,48 @@ An unset variable or an unknown placeholder stops the run with an error. The fil
 
 ## Path model
 
-1. **`hostrunner.root` is an absolute host path**, shared by all buttons. Every program starts in it.
+1. **Every program starts in `root`**, an absolute path on the host. In a local dev container, HostRunner detects it: it is the folder you opened, as the host sees it.
 2. **A `program` without slashes is looked up on the host's `PATH`.** Anything else is a full path, or a path relative to `root`.
-3. **The container path is never used.** `/workspaces/...` means nothing to a host process, so the workspace folder is not consulted at all.
+3. **The container path is never used.** `/workspaces/...` means nothing to a host process.
 
-On a Windows client, `root` is a Windows path (UNC into WSL, or a local one such as `C:\hostrunner`); on a Linux client it is a POSIX path. Forward slashes in a relative `program` work on both. HostRunner does not change paths in `args`: the program receives them as written, and resolves relative ones against `root` because it starts there.
+On a Windows client, `root` is a Windows path, such as `\\wsl.localhost\Ubuntu\home\pete\my-repo` or `C:\hostrunner`; on a Linux client it is a POSIX path. Forward slashes in a relative `program` work on both. HostRunner does not change paths in `args`: the program receives them as written, and resolves relative ones against `root` because it starts there.
+
+A committed button therefore works on every computer if it uses a program from `PATH` and files from the repository.
 
 ## Setting `root`
 
-`root` is required. It comes from the `hostrunner.root` setting or from the `HOSTRUNNER_ROOT` environment variable of the host VS Code process. **The environment variable always wins.**
+**In a local dev container you do not need to set anything.** You need `hostrunner.root`:
 
-`root` describes the computer, not the project, so commit the buttons without it and let each user set it. On Windows, in PowerShell:
+* over SSH, or with a Dev Container on another computer, because the project files are not on yours
+* for a project that was cloned into a Docker volume, because it has no folder on the host
+* to run programs in another folder
 
-```powershell
-[Environment]::SetEnvironmentVariable('HOSTRUNNER_ROOT', '\\wsl.localhost\Ubuntu\home\pete\github\my-repo', 'User')
+The first of these that is set is used:
+
+| Button from | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| Project settings | its own `root` | `hostrunner.root` of the project | detected folder | `hostrunner.root` of the user |
+| User settings | its own `root` | `hostrunner.root` of the user | detected folder | - |
+
+So a personal button keeps running in your folder, whatever the project sets:
+
+```json
+{
+    "hostrunner.root": "C:\\hostrunner",
+    "hostrunner.buttons": {
+        "flash": { "label": "Flash Pico", "icon": "zap", "program": "cmd.exe", "args": ["/c", "flash.cmd"] }
+    }
+}
 ```
 
-On Linux, set the variable in the environment that VS Code starts from. Then quit VS Code completely and start it again, since the environment is captured at process start.
-
-* A value in your user settings applies to every project that does not set its own `root`. VS Code gives workspace settings priority, so a value committed in `.vscode/settings.json` wins.
-* You can commit a default `root`, and the environment variable still overrides it. Without a default, a user who has not set the variable gets a clear error instead of someone else's path.
-* The variable applies to every repository opened in that VS Code process. It cannot hold a different `root` for each one.
-
-In JSON, backslashes are doubled: `"hostrunner.root": "\\\\wsl.localhost\\Ubuntu\\home\\pete\\github\\my-repo"`.
+* `root` of a button is an absolute path. `${root}` in it stands for the folder the button would use otherwise, so `"root": "${root}/tools"` is a subfolder.
+* If you open a subfolder of a repository, the detected folder is that subfolder.
+* Do not commit an absolute path. It differs for each person.
+* In JSON, backslashes are doubled: `"\\\\wsl.localhost\\Ubuntu\\home\\pete\\my-repo"`.
 
 ### Allow `wsl.localhost` in VS Code
 
-On Windows, VS Code blocks paths that start with `\\` until you allow their host. If `root` is a `\\wsl.localhost\...` path, add this to your **user** settings and restart VS Code:
+On Windows, VS Code blocks paths that start with `\\` until you allow their host. For a project in WSL, add this to your **user** settings and restart VS Code:
 
 ```json
 "security.allowedUNCHosts": ["wsl.localhost"]
@@ -147,7 +158,9 @@ HostRunner runs programs on your host, outside the container, and a repository c
 
 ### Tools installed in different places
 
-Use a bare name if the tool is on everyone's `PATH`. Otherwise let each user set an environment variable with the full path, and use `"program": "${env:T32_EXE}"`. This also covers tools whose name differs between systems, such as `JLink.exe` and `JLinkExe`.
+Use only the name of the tool in `program`, and let everyone add its folder to their `PATH`. Then close all VS Code windows and start VS Code again, because it reads `PATH` when it starts.
+
+If the name differs between systems, such as `JLink.exe` and `JLinkExe`, use a script or two buttons.
 
 ### Parameters from a JSON file
 
@@ -170,7 +183,7 @@ Over SSH, or with a Dev Container on an SSH host, the project files are not on y
 scp pico:my-pico/build/app.uf2 /tmp/app.uf2 && picotool load -f -x /tmp/app.uf2
 ```
 
-Set `HOSTRUNNER_ROOT=/home/pete/hostrunner` on your computer, and commit the button:
+Add `"hostrunner.root": "/home/pete/hostrunner"` to your user settings, and commit the button without a `root`:
 
 ```json
 {
@@ -189,7 +202,7 @@ picotool load -f -x "$env:TEMP\app.uf2"
 exit $LASTEXITCODE
 ```
 
-Set `HOSTRUNNER_ROOT=C:\hostrunner` on your computer, and commit the button:
+Add `"hostrunner.root": "C:\\hostrunner"` to your user settings, and commit the button without a `root`:
 
 ```json
 {
@@ -208,12 +221,13 @@ On both, the script runs without a terminal, so `scp` cannot ask for a password.
 
 ## Migrating from 0.2
 
-Version 0.3.0 replaces the single button with `hostrunner.buttons`. HostRunner shows a warning while any of the old inputs still has a value. `hostrunner.root` and `HOSTRUNNER_ROOT` are unchanged.
+Version 0.3.0 replaces the single button with `hostrunner.buttons`. HostRunner shows a warning while any of the old inputs still has a value. `hostrunner.root` still exists, but a local dev container no longer needs it.
 
 | Removed | Use instead |
 |---|---|
 | `hostrunner.scriptRunner`, `HOSTRUNNER_CMD` | `program`, with any options of the runner as the first `args` |
 | `hostrunner.scriptPath`, `HOSTRUNNER_SCRIPT` | An item in `args`, or `program` if there was no runner |
+| `HOSTRUNNER_ROOT` | Nothing in a local dev container. Otherwise `hostrunner.root` in your user settings |
 | `hostrunner.scriptArgs` | `args`, one item per argument and without shell quotes |
 | `hostrunner.buttonLabel` | `label` |
 | `hostrunner.command` | `program` and `args`. For shell syntax, use a script or a shell as the `program` |
@@ -246,14 +260,14 @@ After:
 
 ## Diagnostics
 
-Everything the extension does is written to the **HostRunner** output channel (View → Output → HostRunner). At startup it records the detected topology, the workspace and its remote, and the configured buttons. On each run it records `root` and its source (`env` or `settings`), the program, the arguments, and the output as it arrives. Lines of a run start with the name of its button, such as `[Flash]`, so parallel runs stay readable.
+Everything the extension does is written to the **HostRunner** output channel (View → Output → HostRunner). At startup it records the detected topology, the workspace and its remote, and the project folder it detected on the host, and the configured buttons. On each run it records `root` and its source (`button`, `project settings`, `detected` or `user settings`), the program, the arguments, and the output as it arrives. Lines of a run start with the name of its button, such as `[Flash]`, so parallel runs stay readable.
 
 When a program fails, the error notification shows the end of its output and has a **Show Log** button that opens this channel.
 
 ## Known limitations
 
 * **Attached containers are not supported.** `remoteName` reads `attached-container` there, which fails the topology check.
-* **All buttons share one `root`.** There is no working directory per button.
+* **The project folder is found through an undocumented VS Code format.** If a VS Code update changes it, HostRunner reports that there is no root. Set `hostrunner.root` then.
 * **Programs may not survive closing VS Code.** HostRunner neither stops nor detaches them.
 * **Output is logged line by line.** Text without a line end appears when the line is complete or the program ends.
 * **9P share throughput is limited.** A Windows tool that scans many small files under `\\wsl.localhost\` will be noticeably slower than the same tool on NTFS.
