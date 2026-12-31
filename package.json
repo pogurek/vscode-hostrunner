@@ -40,7 +40,8 @@
         "hostrunner.root": {
           "type": "string",
           "default": "",
-          "scope": "machine-overridable",
+          "scope": "window",
+          "ignoreSync": true,
           "markdownDescription": "**Required.** Absolute path, on the *host* filesystem, to the repository root, or to a local folder with your scripts when the project files are on another machine. Every program in `#hostrunner.buttons#` starts in this folder, and relative paths are based on it.\n\nThe expected form depends on where VS Code itself runs:\n- **Windows client** (WSL → dev container): a UNC path into the distro, e.g. `\\\\wsl.localhost\\Ubuntu\\home\\pete\\github\\my-repo`.\n- **Windows client** (SSH): a local path, e.g. `C:\\hostrunner`.\n- **Linux client** (dev container or SSH): a POSIX path, e.g. `/home/pete/github/my-repo`.\n\nThis is *not* the path inside the container (`/workspaces/...`) or on the SSH host — the process runs on the computer where VS Code runs. Overridden by the `HOSTRUNNER_ROOT` environment variable of the host VS Code process."
         },
         "hostrunner.buttons": {

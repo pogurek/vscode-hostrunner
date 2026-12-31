@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Log lines are marked with the name of their button.
 - Successful runs no longer show a notification.
 
+### Fixed
+- `hostrunner.root` in the local user settings now works. VS Code ignored it in remote windows because of the scope of the setting.
+
 ### Removed
 - **Breaking:** settings `command`, `scriptPath`, `scriptRunner`, `scriptArgs` and `buttonLabel`, and the environment variables `HOSTRUNNER_SCRIPT` and `HOSTRUNNER_CMD`. A warning appears while they still have a value. See "Migrating from 0.2" in the README.
 

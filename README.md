@@ -123,7 +123,7 @@ On a Windows client, `root` is a Windows path (UNC into WSL, or a local one such
 
 On Linux, set the variable in the environment that VS Code starts from. Then quit VS Code completely and start it again, since the environment is captured at process start.
 
-* Do not rely on user settings for this: VS Code gives workspace settings priority over them, so a value committed in `.vscode/settings.json` wins.
+* A value in your user settings applies to every project that does not set its own `root`. VS Code gives workspace settings priority, so a value committed in `.vscode/settings.json` wins.
 * You can commit a default `root`, and the environment variable still overrides it. Without a default, a user who has not set the variable gets a clear error instead of someone else's path.
 * The variable applies to every repository opened in that VS Code process. It cannot hold a different `root` for each one.
 
