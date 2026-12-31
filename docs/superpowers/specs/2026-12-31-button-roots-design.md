@@ -1,6 +1,6 @@
 # Design: buttons without machine-specific paths
 
-Status: waiting for approval. Target: 0.3.0, which is not released yet.
+Status: approved. Target: 0.3.0, which is not released yet.
 
 ## Why
 
@@ -49,7 +49,7 @@ The first one that is set:
 - `${root}` in `program` and `args` is the folder the button really runs in.
 - The log shows the root and its source: `button`, `project settings`, `detected` or `user settings`.
 
-"Project settings" are workspace settings, including a `.code-workspace` file, and folder settings. "User settings" include remote settings, because VS Code reports the two as one value.
+"Project settings" are `.vscode/settings.json` of the opened folder, or the `.code-workspace` file. In a multi-root window, VS Code ignores these settings in the single folders. "User settings" include remote settings, because VS Code reports the two as one value.
 
 ### Same name in both places
 
@@ -60,7 +60,7 @@ The project's button replaces the user's completely. VS Code mixes the fields of
 VS Code puts the host folder of a dev container into the address of the window, as hex: either a plain path, or JSON with `hostPath`. HostRunner uses it only if all of this holds:
 
 - The window is a dev container with a folder open.
-- The address has no parent remote (`@ssh-remote+...`) and names no other Docker host. Otherwise the path belongs to another computer.
+- The address has no parent remote (`@ssh-remote+...`) and names no other Docker host (`ssh://`, `tcp://`). Otherwise the path belongs to another computer.
 - The path is absolute for the client: `\\...` or a drive letter on Windows, `/...` on Linux.
 
 If the path is a `.code-workspace` file, its folder is used. A project cloned into a Docker volume has no `hostPath`, so nothing is detected.
