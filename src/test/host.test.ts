@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { decodeAuthority, describeTopology, detectTopology, hostOs, isSupported } from '../host';
+import { decodeAuthority, describeTopology, detectHostFolder, detectTopology, hostOs, HostOs, isSupported } from '../host';
 
 suite('Topology', () => {
 	const supported = [
@@ -51,4 +51,41 @@ suite('Remote authority', () => {
 		assert.strictEqual(decodeAuthority('ssh-remote+pico'), 'ssh-remote+pico');
 		assert.strictEqual(decodeAuthority('ssh-remote+cafe'), 'ssh-remote+cafe');
 	});
+});
+
+suite('Host folder of a dev container', () => {
+	const address = (content: unknown, parent = '') =>
+		`dev-container+${Buffer.from(typeof content === 'string' ? content : JSON.stringify(content), 'utf8').toString('hex')}${parent}`;
+	const wsl = '\\\\wsl.localhost\\Ubuntu\\home\\pete\\my repo';
+
+	const detected: [string, unknown, HostOs, string][] = [
+		['a WSL folder, as JSON', { hostPath: wsl, localDocker: false, configFile: { path: '/home/pete' } }, 'windows', wsl],
+		['a WSL folder, as plain text', wsl, 'windows', wsl],
+		['a Windows folder', { hostPath: 'c:\\Users\\pete\\repo' }, 'windows', 'c:\\Users\\pete\\repo'],
+		['a Linux folder', { hostPath: '/home/pete/repo' }, 'linux', '/home/pete/repo'],
+		['a Linux folder, as plain text', '/home/pete/repo', 'linux', '/home/pete/repo'],
+		['a folder with a local Docker socket', { hostPath: '/r', settings: { host: 'unix:///run/docker.sock' } }, 'linux', '/r'],
+		['the folder of a workspace file', { hostPath: `${wsl}\\my.code-workspace` }, 'windows', wsl],
+	];
+	for (const [what, content, os, folder] of detected) {
+		test(`finds ${what}`, () => assert.strictEqual(detectHostFolder(address(content), os), folder));
+	}
+
+	const ignored: [string, string, HostOs][] = [
+		['a container on an SSH host', address({ hostPath: '/home/pete/repo' }, '@ssh-remote+pico'), 'linux'],
+		['a Docker host over SSH', address({ hostPath: '/r', settings: { host: 'ssh://pete@server' } }), 'linux'],
+		['a Docker host over TCP', address({ hostPath: '/r', settings: { host: 'tcp://server:2375' } }), 'linux'],
+		['another Docker host', address({ hostPath: '/r', dockerHost: { host: 'server', port: 2375 } }), 'linux'],
+		['a volume', address({ volumeName: 'repo', folder: 'repo' }), 'linux'],
+		['a Linux path on a Windows client', address({ hostPath: '/home/pete/repo' }), 'windows'],
+		['a Windows path on a Linux client', address({ hostPath: 'C:\\repo' }), 'linux'],
+		['a path that is not text', address({ hostPath: 1 }), 'linux'],
+		['broken JSON', address('{"hostPath":"/r"'), 'linux'],
+		['JSON null', address('null'), 'linux'],
+		['an SSH window', 'ssh-remote+pico', 'linux'],
+		['a local window', '', 'windows'],
+	];
+	for (const [what, authority, os] of ignored) {
+		test(`finds nothing for ${what}`, () => assert.strictEqual(detectHostFolder(authority, os), undefined));
+	}
 });
