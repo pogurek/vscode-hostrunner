@@ -5,6 +5,8 @@ node_modules/**
 src/**
 examples/**
 docs/**
+test-workspace/**
+CLAUDE.md
 .gitignore
 .yarnrc
 esbuild.js

@@ -4,6 +4,17 @@
   "description": "Adds status bar buttons that start programs on the host from a Dev Container or Remote-SSH window.",
   "version": "0.3.1",
   "publisher": "pogurek",
+  "license": "MIT",
+  "keywords": [
+    "devcontainer",
+    "dev container",
+    "remote-ssh",
+    "wsl",
+    "host",
+    "status bar",
+    "button",
+    "launcher"
+  ],
   "extensionKind": [
     "ui"
   ],
