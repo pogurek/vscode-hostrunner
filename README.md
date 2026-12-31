@@ -27,6 +27,8 @@ A Dev Container on an SSH host (Remote-SSH, then "Reopen in Container") also rep
 
 Anything else — a local window with no container, a WSL window without a container, a macOS client — is rejected. The extension logs a fatal diagnostic, shows an error notification, and registers no buttons and no command. It stays inert rather than half-working.
 
+The error is not shown for a local or WSL window whose folder has a dev container configuration. There, Dev Containers offers to reopen the folder in the container, and HostRunner only writes a line to its log.
+
 The detection is possible precisely because the extension is UI-mode: `process.platform` reports the *client* OS, not the container's. `remoteName` alone cannot tell a Windows client from a Linux one.
 
 ## Requirements

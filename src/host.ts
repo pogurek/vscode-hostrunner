@@ -59,6 +59,12 @@ export function isSupported(t: Topology): t is SupportedTopology {
     return t.kind !== 'unsupported';
 }
 
+/** Whether "Reopen in Container" would turn this unsupported window into a supported one. */
+export function canReopenInContainer(t: Topology): boolean {
+    return (t.remoteName === undefined || t.remoteName === 'wsl')
+        && isSupported(detectTopology(t.platform, 'dev-container'));
+}
+
 export function hostOs(t: SupportedTopology): HostOs {
     switch (t.kind) {
         case 'wsl-devcontainer':

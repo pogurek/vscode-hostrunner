@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { decodeAuthority, describeTopology, detectHostFolder, detectTopology, hostOs, HostOs, isSupported } from '../host';
+import { canReopenInContainer, decodeAuthority, describeTopology, detectHostFolder, detectTopology, hostOs, HostOs, isSupported } from '../host';
 
 suite('Topology', () => {
 	const supported = [
@@ -31,6 +31,24 @@ suite('Topology', () => {
 	for (const [platform, remote] of unsupported) {
 		test(`${platform} + ${remote ?? 'no remote'} is unsupported`, () => {
 			assert.strictEqual(isSupported(detectTopology(platform, remote)), false);
+		});
+	}
+});
+
+suite('Reopening in a dev container', () => {
+	const cases = [
+		['win32', 'wsl', true],
+		['win32', undefined, true],
+		['linux', undefined, true],
+		['darwin', undefined, false],
+		['linux', 'attached-container', false],
+		['win32', 'dev-container', false],
+		['win32', 'ssh-remote', false],
+	] as const;
+
+	for (const [platform, remote, expected] of cases) {
+		test(`${platform} + ${remote ?? 'no remote'}: ${expected ? 'leads to a supported window' : 'does not apply'}`, () => {
+			assert.strictEqual(canReopenInContainer(detectTopology(platform, remote)), expected);
 		});
 	}
 });
