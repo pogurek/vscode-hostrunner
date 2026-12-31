@@ -1,53 +1,8 @@
 import { spawn } from 'child_process';
-import * as path from 'path';
+import * as fs from 'fs';
+import type { Launch } from './buttons';
 
-// Deliberately free of any `vscode` import, so it can be tested against the real host shell.
-
-export interface CommandInputs {
-    root: string;
-    command: string;
-    runner: string;
-    scriptPath: string;
-    scriptArgs: string;
-}
-
-export type ResolvedCommand = { ok: true; commandLine: string } | { ok: false; error: string };
-
-/** Quotes a path as a literal: neither shell expands anything inside single quotes. */
-function quotePath(p: string, isWindowsHost: boolean): string {
-    return isWindowsHost
-        // PowerShell also accepts typographic quotes as string delimiters.
-        ? `'${p.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')}'`
-        : `'${p.replace(/'/g, `'\\''`)}'`;
-}
-
-/** Turns the configured values into one line for the host shell. `command` wins and is used verbatim. */
-export function resolveCommand(inputs: CommandInputs, isWindowsHost: boolean): ResolvedCommand {
-    if (inputs.command.trim()) {
-        return { ok: true, commandLine: inputs.command };
-    }
-
-    const hostPath = isWindowsHost ? path.win32 : path.posix;
-    const { root, scriptPath, scriptArgs } = inputs;
-    if (!scriptPath) {
-        return {
-            ok: false,
-            error: 'nothing to run. Set hostrunner.command, or a script path (HOSTRUNNER_SCRIPT or hostrunner.scriptPath).'
-        };
-    }
-    if (hostPath.isAbsolute(scriptPath)) {
-        return { ok: false, error: `script path must be relative to root. Provided: "${scriptPath}"` };
-    }
-
-    const runner = inputs.runner.trim();
-    // PowerShell evaluates a leading quoted string as a value; `&` makes it a command.
-    const callOperator = isWindowsHost && !runner.startsWith('&') ? '&' : '';
-    const script = quotePath(hostPath.join(root, scriptPath), isWindowsHost);
-    return {
-        ok: true,
-        commandLine: [callOperator, runner, script, scriptArgs].filter(Boolean).join(' ').trim()
-    };
-}
+// Deliberately free of any `vscode` import, so it can be tested against the real host.
 
 export interface RunResult {
     code: number | null;
@@ -63,8 +18,8 @@ const MAX_FAILURE_TEXT = 300;
 /** Describes a failed run. Some tools print their errors to stdout, so both streams are reported. */
 export function describeFailure(result: RunResult): string {
     const reason = result.signal
-        ? `the command was stopped by signal ${result.signal}`
-        : `the command failed with exit code ${result.code}`;
+        ? `the program was stopped by signal ${result.signal}`
+        : `the program failed with exit code ${result.code}`;
     // Shorten each stream separately, so a long stdout cannot push out stderr.
     const output = [result.stderrTail, result.stdoutTail]
         .map(text => text.trim())
@@ -74,33 +29,96 @@ export function describeFailure(result: RunResult): string {
     return output ? `${reason}: ${output}` : `${reason} and printed nothing`;
 }
 
-// `powershell -c` reduces every failure to exit code 1; pass the native exit code through.
-const POWERSHELL_EXIT = '\nif ($?) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 }';
-
-/** Runs a line in the host shell, streaming its output. Rejects only if the shell cannot be started. */
-export function runHostCommand(
-    commandLine: string,
-    options: { cwd: string; isWindowsHost: boolean; onOutput: (text: string) => void }
+/** Starts a program without a shell, streaming its output. Rejects only if it cannot be started. */
+export function runProgram(
+    { program, args }: Launch,
+    options: { cwd: string; onOutput: (text: string, stream: 'stdout' | 'stderr') => void }
 ): Promise<RunResult> {
     return new Promise((resolve, reject) => {
-        // cmd.exe cannot chdir into a UNC path; PowerShell can.
-        const child = spawn(options.isWindowsHost ? commandLine + POWERSHELL_EXIT : commandLine, {
+        const child = withPathLookupOnly(env => spawn(program, args, {
             cwd: options.cwd,
-            shell: options.isWindowsHost ? 'powershell.exe' : true,
+            env,
             stdio: ['ignore', 'pipe', 'pipe']
-        });
+        }));
 
         let stdoutTail = '';
         let stderrTail = '';
         child.stdout.setEncoding('utf8').on('data', (text: string) => {
             stdoutTail = (stdoutTail + text).slice(-TAIL_LENGTH);
-            options.onOutput(text);
+            options.onOutput(text, 'stdout');
         });
         child.stderr.setEncoding('utf8').on('data', (text: string) => {
             stderrTail = (stderrTail + text).slice(-TAIL_LENGTH);
-            options.onOutput(text);
+            options.onOutput(text, 'stderr');
         });
         child.on('error', reject);
         child.on('close', (code, signal) => resolve({ code, signal, stdoutTail, stderrTail }));
     });
+}
+
+const NO_CWD_LOOKUP = 'NoDefaultCurrentDirectoryInExePath';
+
+/**
+ * Windows looks for a bare program name in the working directory before PATH, so a file in root could
+ * replace a tool. Windows reads this variable from our own process, hence the brief change; the child
+ * gets the original environment.
+ */
+function withPathLookupOnly<T>(start: (env: NodeJS.ProcessEnv) => T): T {
+    const env = { ...process.env };
+    if (process.platform !== 'win32') {
+        return start(env);
+    }
+    const before = process.env[NO_CWD_LOOKUP];
+    process.env[NO_CWD_LOOKUP] = '1';
+    try {
+        return start(env);
+    } finally {
+        if (before === undefined) {
+            delete process.env[NO_CWD_LOOKUP];
+        } else {
+            process.env[NO_CWD_LOOKUP] = before;
+        }
+    }
+}
+
+/** Explains why a program could not be started. The system reports a missing root as a missing program. */
+export function describeStartError(error: unknown, program: string, root: string): string {
+    const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+    if (code === 'ENOENT') {
+        if (!fs.existsSync(root)) {
+            return `root "${root}" does not exist on the host.`;
+        }
+        return `the program "${program}" was not found. ` + (/[\\/]/.test(program)
+            ? 'Use a name that is on the PATH of the host, a full path, or a path relative to root.'
+            : 'Add its folder to the PATH of the host, then close all VS Code windows and restart VS Code.');
+    }
+    if (code === 'EINVAL' && /\.(cmd|bat)$/i.test(program)) {
+        return `"${program}" is a batch file. Use "cmd.exe" as the program, with "/c" and the file as arguments.`;
+    }
+    if (code === 'ERR_UNC_HOST_NOT_ALLOWED' && error instanceof Error) {
+        // The host comes from the message, because root or the program can be the blocked path.
+        const host = /'([^']+)'/.exec(error.message)?.[1];
+        return `VS Code blocks access to the network host ${host ? `"${host}"` : 'in this path'}. ` +
+            'Add the host to "security.allowedUNCHosts" in your user settings, then restart VS Code.';
+    }
+    return `could not start "${program}": ${error instanceof Error ? error.message : String(error)}`;
+}
+
+/** Splits streamed text into lines and marks each one, so that parallel runs stay readable in one log. */
+export function createLinePrefixer(prefix: string, writeLine: (line: string) => void) {
+    let pending = '';
+    return {
+        write(text: string): void {
+            // A `\r` at the very end may be the first half of `\r\n`, so it waits for the next chunk.
+            const lines = (pending + text).split(/\r\n|\n|\r(?=[^\n])/);
+            pending = lines.pop() ?? '';
+            lines.forEach(line => writeLine(prefix + line));
+        },
+        end(): void {
+            if (pending) {
+                writeLine(prefix + pending.replace(/\r$/, ''));
+                pending = '';
+            }
+        }
+    };
 }

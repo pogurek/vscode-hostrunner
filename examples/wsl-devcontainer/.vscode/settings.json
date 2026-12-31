@@ -1,0 +1,43 @@
+{
+    "hostrunner.buttons": {
+        "where": {
+            "label": "Where am I",
+            "icon": "home",
+            "program": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "host.ps1", "where", "two words", "a&b", "${root}"]
+        },
+        "hostname": {
+            "label": "",
+            "icon": "info",
+            "program": "hostname",
+            "args": []
+        },
+        "gui": {
+            "label": "Notepad",
+            "icon": "edit",
+            "program": "notepad",
+            "args": ["${root}\\README.md"]
+        },
+        "slow": {
+            "label": "Slow",
+            "icon": "watch",
+            "program": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "host.ps1", "slow"]
+        },
+        "fail": {
+            "label": "Fail",
+            "icon": "error",
+            "program": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "host.ps1", "fail"]
+        },
+        "missing": {
+            "label": "Not on PATH",
+            "icon": "question",
+            "program": "hostrunner-no-such-program"
+        },
+        "broken": {
+            "label": "No program",
+            "icon": "warning"
+        }
+    }
+}

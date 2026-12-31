@@ -1,0 +1,4 @@
+{
+    "name": "HostRunner example (Docker)",
+    "image": "mcr.microsoft.com/devcontainers/base:debian"
+}

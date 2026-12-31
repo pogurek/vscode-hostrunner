@@ -1,3 +1,5 @@
+import * as path from 'path';
+
 // Topology and remote authority logic. No `vscode` import, so it can be tested without an editor.
 
 // --- Topology ---
@@ -78,6 +80,40 @@ export function decodeAuthority(authority: string): string {
         const text = Buffer.from(hex, 'hex').toString('utf8');
         return /^[{/\\]/.test(text) ? `+${text}` : whole;
     });
+}
+
+// --- Host folder ---
+/** Whether the text is an absolute path for the client. `path.win32.isAbsolute` would also accept `/home/...`. */
+export function isHostPath(text: string, os: HostOs): boolean {
+    return os === 'windows' ? /^([\\/]{2}[^\\/]|[a-z]:[\\/])/i.test(text) : text.startsWith('/');
+}
+
+/**
+ * Finds the host folder of a dev container in the address of the window. The format is not documented, so
+ * anything unexpected means "not found". An address with a parent (`@ssh-remote+...`) does not match: its
+ * path belongs to another computer.
+ */
+export function detectHostFolder(authority: string, os: HostOs): string | undefined {
+    const hex = /^dev-container\+((?:[0-9a-f]{2})+)$/i.exec(authority)?.[1];
+    const hostPath = hex && readHostPath(Buffer.from(hex, 'hex').toString('utf8'));
+    if (!hostPath || !isHostPath(hostPath, os)) {
+        return undefined;
+    }
+    const pathOf = os === 'windows' ? path.win32 : path.posix;
+    return pathOf.extname(hostPath) === '.code-workspace' ? pathOf.dirname(hostPath) : hostPath;
+}
+
+function readHostPath(content: string): string | undefined {
+    if (!content.startsWith('{')) {
+        return content;
+    }
+    try {
+        const { hostPath, dockerHost, settings } = JSON.parse(content);
+        const isOtherComputer = dockerHost || /^(ssh|tcp):/i.test(settings?.host ?? '');
+        return typeof hostPath === 'string' && !isOtherComputer ? hostPath : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 // --- Exhaustiveness helper ---

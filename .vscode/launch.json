@@ -13,10 +13,6 @@
                 "--extensionDevelopmentPath=${workspaceFolder}",
                 "${workspaceFolder}/test-workspace"
             ],
-            "env": {
-                "HOSTRUNNER_SCRIPT": "/home/pete/github/hostrunner/test-workspace/app",
-                "HOSTRUNNER_CMD": "python"
-            },
             "outFiles": [
                 "${workspaceFolder}/dist/**/*.js"
             ],

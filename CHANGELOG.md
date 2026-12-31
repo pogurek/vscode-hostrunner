@@ -5,6 +5,30 @@ All notable changes to the "hostrunner" extension will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-31
+
+### Added
+- Setting `hostrunner.buttons`: any number of named status bar buttons, each with its own `program`, `args`, `label` and `icon`.
+- In a local dev container, HostRunner detects the folder of the project on the host. `hostrunner.root` is no longer required there.
+- Personal and project buttons each use the `hostrunner.root` of their own settings. A button can also have its own `root`.
+- Placeholder `${root}` in `program` and `args`.
+- A button shows a spinner while its program runs, and a tick after success. Pressing it again asks before starting a second copy.
+- `hostrunner.run` accepts a button name, for keyboard shortcuts.
+- Example project in `examples/wsl-devcontainer`, for Docker and Podman.
+- When VS Code blocks a `\\wsl.localhost\...` path, the error names the setting that allows it. The README explains it too.
+
+### Changed
+- **Breaking:** programs are started directly, without a shell. Arguments reach the program exactly as written.
+- **Breaking:** command `hostrunner.runScript` is now `hostrunner.run`.
+- Log lines are marked with the name of their button.
+- Successful runs no longer show a notification.
+
+### Fixed
+- `hostrunner.root` in the local user settings now works. VS Code ignored it in remote windows because of the scope of the setting.
+
+### Removed
+- **Breaking:** settings `command`, `scriptPath`, `scriptRunner`, `scriptArgs` and `buttonLabel`, and the environment variables `HOSTRUNNER_SCRIPT`, `HOSTRUNNER_CMD` and `HOSTRUNNER_ROOT`. A warning appears while they still have a value. See "Migrating from 0.2" in the README.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added

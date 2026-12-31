@@ -1,0 +1,7 @@
+{
+    "name": "HostRunner example (Podman)",
+    "image": "mcr.microsoft.com/devcontainers/base:debian",
+    // Files created in the container belong to your WSL user. Docker rejects this option.
+    "runArgs": ["--userns=keep-id"],
+    "containerUser": "vscode"
+}
